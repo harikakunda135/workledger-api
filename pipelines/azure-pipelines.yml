@@ -1,0 +1,99 @@
+trigger:
+  branches:
+    include: [ main ]
+
+variables:
+  buildConfiguration: 'Release'
+  dotNetVersion: '10.x'
+  projectPath: 'src/WorkLedger.Api/WorkLedger.Api.csproj'
+  testProjectPath: 'tests/WorkLedger.Tests/WorkLedger.Tests.csproj'
+  startupProjectPath: 'src/WorkLedger.Api/WorkLedger.Api.csproj'
+  migrationProjectPath: 'src/WorkLedger.Infrastructure/WorkLedger.Infrastructure.csproj'
+  ALLOWED_ORIGINS: '[]'
+
+stages:
+  - stage: BuildAndTest
+    displayName: 'Build & Test'
+    jobs:
+      - job: Build
+        pool: { vmImage: 'ubuntu-latest' }
+        steps:
+          - task: UseDotNet@2
+            inputs: { packageType: 'sdk', version: '$(dotNetVersion)' }
+          - script: dotnet restore $(projectPath)
+          - script: dotnet restore $(testProjectPath)
+          - script: dotnet build $(projectPath) --configuration $(buildConfiguration) --no-restore
+          - script: dotnet build $(testProjectPath) --configuration $(buildConfiguration) --no-restore
+          - script: dotnet test $(testProjectPath) --configuration $(buildConfiguration) --no-build
+          - task: DotNetCoreCLI@2
+            inputs:
+              command: 'publish'
+              publishWebProjects: true
+              arguments: '-c $(buildConfiguration) -o $(Build.ArtifactStagingDirectory)'
+          - script: dotnet tool install --global dotnet-ef --version 10.*
+          - script: |
+              export PATH="$PATH:$HOME/.dotnet/tools"
+              dotnet ef migrations bundle \
+                --project $(migrationProjectPath) \
+                --startup-project $(startupProjectPath) \
+                --configuration $(buildConfiguration) \
+                --self-contained \
+                --runtime linux-x64 \
+                --output $(Build.ArtifactStagingDirectory)/efbundle
+          - publish: '$(Build.ArtifactStagingDirectory)'
+            artifact: 'api'
+
+  - stage: InfraPlanApply
+    displayName: 'Terraform Validate & Plan'
+    dependsOn: BuildAndTest
+    jobs:
+      - deployment: Terraform
+        environment: 'workledger-infrastructure'
+        pool: { vmImage: 'ubuntu-latest' }
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - script: |
+                    cd infra
+                    terraform init -backend=false
+                    terraform validate
+                    terraform plan \
+                      -var="prefix=$(TF_PREFIX)" \
+                      -var="env=$(TF_ENV)" \
+                      -var="location=$(TF_LOCATION)" \
+                      -var="sql_admin_login=$(SQL_ADMIN_LOGIN)" \
+                      -var="sql_admin_password=$(SQL_ADMIN_PASSWORD)" \
+                      -var="allowed_origins=$(ALLOWED_ORIGINS)" \
+                      -out=tfplan
+                  displayName: 'Terraform plan'
+                - script: |
+                    cd infra
+                    terraform apply -auto-approve tfplan
+                  displayName: 'Terraform apply'
+                  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+
+  - stage: DeployApi
+    displayName: 'Deploy API'
+    dependsOn: InfraPlanApply
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: Deploy
+        environment: 'workledger-production'
+        pool: { vmImage: 'ubuntu-latest' }
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: api
+                - script: |
+                    chmod +x $(Pipeline.Workspace)/api/efbundle
+                    $(Pipeline.Workspace)/api/efbundle --connection "$(SQL_CONNECTION_STRING)"
+                  displayName: 'Apply EF migrations'
+                - task: AzureWebApp@1
+                  inputs:
+                    azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
+                    appName: '$(APP_SERVICE_NAME)'
+                    package: '$(Pipeline.Workspace)/api'

@@ -1,0 +1,11 @@
+@WorkLedger.Api_HostAddress = http://localhost:5240
+
+GET {{WorkLedger.Api_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{WorkLedger.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

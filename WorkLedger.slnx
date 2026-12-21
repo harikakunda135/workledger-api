@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/WorkLedger.Api/WorkLedger.Api.csproj" />
+  <Project Path="src/WorkLedger.Core/WorkLedger.Core.csproj" />
+  <Project Path="src/WorkLedger.Infrastructure/WorkLedger.Infrastructure.csproj" />
+  <Project Path="tests/WorkLedger.Tests/WorkLedger.Tests.csproj" />
+</Solution>

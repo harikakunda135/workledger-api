@@ -5,13 +5,19 @@ trigger:
       - demo/*
 
 variables:
-  buildConfiguration: 'Release'
-  dotNetVersion: '10.x'
-  projectPath: 'src/WorkLedger.Api/WorkLedger.Api.csproj'
-  testProjectPath: 'tests/WorkLedger.Tests/WorkLedger.Tests.csproj'
-  startupProjectPath: 'src/WorkLedger.Api/WorkLedger.Api.csproj'
-  migrationProjectPath: 'src/WorkLedger.Infrastructure/WorkLedger.Infrastructure.csproj'
-  ALLOWED_ORIGINS: '[]'
+  - group: workledger-demo
+  - name: buildConfiguration
+    value: 'Release'
+  - name: dotNetVersion
+    value: '10.x'
+  - name: projectPath
+    value: 'src/WorkLedger.Api/WorkLedger.Api.csproj'
+  - name: testProjectPath
+    value: 'tests/WorkLedger.Tests/WorkLedger.Tests.csproj'
+  - name: startupProjectPath
+    value: 'src/WorkLedger.Api/WorkLedger.Api.csproj'
+  - name: migrationProjectPath
+    value: 'src/WorkLedger.Infrastructure/WorkLedger.Infrastructure.csproj'
 
 stages:
   - stage: BuildAndTest

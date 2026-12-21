@@ -46,7 +46,7 @@ The pipeline bootstraps Terraform state automatically; no Azure resource needs t
 
 Create an Azure Resource Manager service connection in Azure DevOps using Workload Identity Federation and grant it Contributor access to the subscription. The pipeline uses that connection to create resources and retrieve the storage account key for Terraform's remote backend. Limit access to the service connection and state storage because Terraform state includes sensitive values.
 
-Set these Azure DevOps pipeline variables before the first run; mark both passwords/connection strings as secret:
+Create a Library variable group named `workledger-demo` with these variables before the first run; mark both passwords/connection strings as secret and authorize only this pipeline to use the group:
 
 | Variable | Value |
 | --- | --- |

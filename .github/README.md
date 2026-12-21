@@ -45,7 +45,7 @@ The same core entities map cleanly to common interview domains via config, label
 ## Azure DevOps First Run
 The pipeline bootstraps Terraform state automatically; no Azure resource needs to be created manually. The first `main` run creates the state resource group, LRS StorageV2 account, and private blob container with Azure CLI so Terraform can initialize its remote backend; Terraform then imports and manages those resources in the bootstrap state before provisioning the default App Service Plan, app, SQL server, and database. Subsequent `main` runs reuse the remote states. A `demo/*` run uses a separate Terraform state to create the interview app and database on the shared plan and SQL server. Set the pipeline's `destroyInterview` parameter on a manual `demo/*` run to destroy only the interview app and database.
 
-Create an Azure Resource Manager service connection in Azure DevOps using Workload Identity Federation and grant it Contributor access to the subscription. The pipeline uses that connection to create resources and retrieve the storage account key for Terraform's remote backend. Limit access to the service connection and state storage because Terraform state includes sensitive values.
+Create an Azure Resource Manager service connection in Azure DevOps using Workload Identity Federation and grant it Contributor access to the subscription. The pipeline uses that connection to register the `Microsoft.Storage`, `Microsoft.Web`, and `Microsoft.Sql` resource providers, create resources, and retrieve the storage account key for Terraform's remote backend. Limit access to the service connection and state storage because Terraform state includes sensitive values.
 
 Create a Library variable group named `workledger-demo` with these variables before the first run; mark both passwords/connection strings as secret and authorize only this pipeline to use the group:
 
@@ -62,3 +62,21 @@ Create a Library variable group named `workledger-demo` with these variables bef
 | `ALLOWED_ORIGINS` | JSON array of frontend origins, or `[]` for the interview demo |
 
 Run the pipeline on `main` first to create the shared infrastructure. Only then create/push `demo/<company>` branches. The App Service and Basic Azure SQL database are billable while running; destroy or stop resources between interview cycles to control costs.
+
+### Manual Azure Setup and Recovery
+
+Normally, no Azure resources need to be created manually. The pipeline registers the required resource providers and bootstraps the Terraform state account/container before Terraform provisions the App Service and SQL resources.
+
+Before the first run, manually configure:
+
+1. An Azure Resource Manager service connection using Workload Identity Federation, targeting the subscription and tenant used by this pipeline. The Terraform tasks use `workledger-demo-azure-wif-mg`.
+2. A `Contributor` role assignment for that service connection's service principal at the target subscription. The principal must be the same identity used by the service connection.
+3. The `workledger-demo` variable group and values listed above. Keep passwords and connection strings secret.
+
+The pipeline registers `Microsoft.Storage`, `Microsoft.Web`, and `Microsoft.Sql`. If it cannot register a provider, open **Azure Portal → Subscriptions → Azure subscription 1 → Resource providers**, search for the namespace named in the error, select it, and choose **Register**. Wait until its status is **Registered**, then rerun the pipeline. Terraform errors such as `MissingSubscriptionRegistration` mean the corresponding namespace was not registered on the subscription.
+
+#### Optional state-storage fallback
+
+Only use this if the bootstrap task fails while creating its state storage account. In **Azure Portal → Storage accounts**, create an account using the pipeline's `TF_STATE_STORAGE_ACCOUNT` name and `TF_LOCATION` region, in the resource group `rg-${TF_PREFIX}-tfstate-${TF_ENV}`. Use **StorageV2**, **Standard**, **LRS**, minimum TLS **1.2**, disable anonymous blob access, and leave storage account key access enabled. Enable blob versioning. The pipeline uses the account key for Terraform's remote backend, so do not disable key access.
+
+The container is named `tfstate` and must be private. The pipeline normally creates it automatically; if you create it manually, use **Containers → + Container → Private (no anonymous access)**. On the first successful bootstrap, Terraform imports the existing resource group, storage account, and container into its state. Do not manually create the App Service Plan, App Service, SQL server, or SQL database; Terraform provisions those.

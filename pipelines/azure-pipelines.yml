@@ -126,6 +126,22 @@ stages:
                 export ARM_TENANT_ID="$tenantId"
                 export ARM_SUBSCRIPTION_ID="$active_subscription_id"
                 export ARM_USE_OIDC=true
+
+                for namespace in Microsoft.Storage Microsoft.Web Microsoft.Sql; do
+                  registration_state="$(az provider show \
+                    --namespace "$namespace" \
+                    --subscription "$active_subscription_id" \
+                    --query registrationState --output tsv)"
+                  if [[ "$registration_state" != "Registered" ]]; then
+                    echo "Registering resource provider '${namespace}' in subscription '${active_subscription_id}'."
+                    az provider register \
+                      --namespace "$namespace" \
+                      --subscription "$active_subscription_id" \
+                      --wait \
+                      --output none
+                  fi
+                done
+
                 state_resource_group="rg-${TF_PREFIX}-tfstate-${TF_ENV}"
                 state_container="tfstate"
                 bootstrap_key="bootstrap-${TF_ENV}.tfstate"
@@ -304,6 +320,22 @@ stages:
                 export ARM_TENANT_ID="$tenantId"
                 export ARM_SUBSCRIPTION_ID="$active_subscription_id"
                 export ARM_USE_OIDC=true
+
+                for namespace in Microsoft.Storage Microsoft.Web Microsoft.Sql; do
+                  registration_state="$(az provider show \
+                    --namespace "$namespace" \
+                    --subscription "$active_subscription_id" \
+                    --query registrationState --output tsv)"
+                  if [[ "$registration_state" != "Registered" ]]; then
+                    echo "Registering resource provider '${namespace}' in subscription '${active_subscription_id}'."
+                    az provider register \
+                      --namespace "$namespace" \
+                      --subscription "$active_subscription_id" \
+                      --wait \
+                      --output none
+                  fi
+                done
+
                 state_resource_group="rg-${TF_PREFIX}-tfstate-${TF_ENV}"
 
                 export ARM_ACCESS_KEY="$(az storage account keys list \

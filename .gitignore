@@ -16,3 +16,5 @@ appsettings.Local.json
 *.local.json
 *.pfx
 *.pem
+
+/DEPLOYMENT_PROGRESS.md

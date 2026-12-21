@@ -131,20 +131,31 @@ stages:
                 bootstrap_key="bootstrap-${TF_ENV}.tfstate"
                 infrastructure_key="workledger-${TF_ENV}.tfstate"
 
+                echo "Checking ARM visibility for active subscription '${active_subscription_id}'."
+                az rest \
+                  --method get \
+                  --url "https://management.azure.com/subscriptions/${active_subscription_id}?api-version=2022-12-01" \
+                  --query '{subscriptionId:subscriptionId,state:state,tenantId:tenantId}' \
+                  --output json
+
                 if [[ "$(az group exists \
+                  --subscription "$active_subscription_id" \
                   --name "$state_resource_group" \
                   --output tsv)" != "true" ]]; then
                   az group create \
+                    --subscription "$active_subscription_id" \
                     --name "$state_resource_group" \
                     --location "$TF_LOCATION" \
                     --output none
                 fi
 
                 if ! az storage account show \
+                  --subscription "$active_subscription_id" \
                   --resource-group "$state_resource_group" \
                   --name "$TF_STATE_STORAGE_ACCOUNT" \
                   >/dev/null 2>&1; then
                   az storage account create \
+                    --subscription "$active_subscription_id" \
                     --name "$TF_STATE_STORAGE_ACCOUNT" \
                     --resource-group "$state_resource_group" \
                     --location "$TF_LOCATION" \
@@ -156,6 +167,7 @@ stages:
                 fi
 
                 export ARM_ACCESS_KEY="$(az storage account keys list \
+                  --subscription "$active_subscription_id" \
                   --resource-group "$state_resource_group" \
                   --account-name "$TF_STATE_STORAGE_ACCOUNT" \
                   --query '[0].value' --output tsv)"
@@ -284,6 +296,7 @@ stages:
                 state_resource_group="rg-${TF_PREFIX}-tfstate-${TF_ENV}"
 
                 export ARM_ACCESS_KEY="$(az storage account keys list \
+                  --subscription "$active_subscription_id" \
                   --resource-group "$state_resource_group" \
                   --account-name "$TF_STATE_STORAGE_ACCOUNT" \
                   --query '[0].value' --output tsv)"

@@ -105,79 +105,63 @@ stages:
                 state_container="tfstate"
                 bootstrap_key="bootstrap-${TF_ENV}.tfstate"
                 infrastructure_key="workledger-${TF_ENV}.tfstate"
-                state_exists="false"
 
-                if az storage account show \
-                  --resource-group "$state_resource_group" \
-                  --name "$TF_STATE_STORAGE_ACCOUNT" >/dev/null 2>&1; then
-                  export ARM_ACCESS_KEY="$(az storage account keys list \
-                    --resource-group "$state_resource_group" \
-                    --account-name "$TF_STATE_STORAGE_ACCOUNT" \
-                    --query '[0].value' --output tsv)"
-                  export AZURE_STORAGE_ACCOUNT="$TF_STATE_STORAGE_ACCOUNT"
-                  export AZURE_STORAGE_KEY="$ARM_ACCESS_KEY"
-                  state_exists="$(az storage blob exists \
-                    --container-name "$state_container" \
-                    --name "$bootstrap_key" \
-                    --auth-mode key \
-                    --query exists --output tsv 2>/dev/null || echo false)"
+                if [[ "$(az group exists --name "$state_resource_group" --output tsv)" != "true" ]]; then
+                  az group create \
+                    --name "$state_resource_group" \
+                    --location "$TF_LOCATION" \
+                    --output none
                 fi
 
-                cd infra/bootstrap
-                if [[ "$state_exists" == "true" ]]; then
-                  terraform init -input=false \
-                    -backend-config="resource_group_name=${state_resource_group}" \
-                    -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}" \
-                    -backend-config="container_name=${state_container}" \
-                    -backend-config="key=${bootstrap_key}"
-                else
-                  terraform init -input=false -backend=false
-                  subscription_id="$(az account show --query id --output tsv)"
-
-                  if [[ "$(az group exists --name "$state_resource_group" --output tsv)" == "true" ]]; then
-                    terraform import -input=false azurerm_resource_group.state \
-                      "/subscriptions/${subscription_id}/resourceGroups/${state_resource_group}"
-                  fi
-
-                  if az storage account show \
+                if ! az storage account show \
+                  --resource-group "$state_resource_group" \
+                  --name "$TF_STATE_STORAGE_ACCOUNT" >/dev/null 2>&1; then
+                  az storage account create \
+                    --name "$TF_STATE_STORAGE_ACCOUNT" \
                     --resource-group "$state_resource_group" \
-                    --name "$TF_STATE_STORAGE_ACCOUNT" >/dev/null 2>&1; then
-                    terraform import -input=false azurerm_storage_account.state \
-                      "/subscriptions/${subscription_id}/resourceGroups/${state_resource_group}/providers/Microsoft.Storage/storageAccounts/${TF_STATE_STORAGE_ACCOUNT}"
-
-                    export ARM_ACCESS_KEY="$(az storage account keys list \
-                      --resource-group "$state_resource_group" \
-                      --account-name "$TF_STATE_STORAGE_ACCOUNT" \
-                      --query '[0].value' --output tsv)"
-                    export AZURE_STORAGE_ACCOUNT="$TF_STATE_STORAGE_ACCOUNT"
-                    export AZURE_STORAGE_KEY="$ARM_ACCESS_KEY"
-                    if [[ "$(az storage container exists \
-                      --name "$state_container" --auth-mode key \
-                      --query exists --output tsv 2>/dev/null || echo false)" == "true" ]]; then
-                      terraform import -input=false azurerm_storage_container.state \
-                        "/subscriptions/${subscription_id}/resourceGroups/${state_resource_group}/providers/Microsoft.Storage/storageAccounts/${TF_STATE_STORAGE_ACCOUNT}/blobServices/default/containers/${state_container}"
-                    fi
-                  fi
-
-                  terraform validate
-                  terraform plan -input=false -out="${AGENT_TEMPDIRECTORY}/bootstrap.tfplan"
-                  terraform apply -input=false -auto-approve "${AGENT_TEMPDIRECTORY}/bootstrap.tfplan"
-
-                  export ARM_ACCESS_KEY="$(az storage account keys list \
-                    --resource-group "$state_resource_group" \
-                    --account-name "$TF_STATE_STORAGE_ACCOUNT" \
-                    --query '[0].value' --output tsv)"
-                  terraform init -input=false -migrate-state -force-copy \
-                    -backend-config="resource_group_name=${state_resource_group}" \
-                    -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}" \
-                    -backend-config="container_name=${state_container}" \
-                    -backend-config="key=${bootstrap_key}"
+                    --location "$TF_LOCATION" \
+                    --sku Standard_LRS \
+                    --kind StorageV2 \
+                    --min-tls-version TLS1_2 \
+                    --allow-blob-public-access false \
+                    --output none
                 fi
 
                 export ARM_ACCESS_KEY="$(az storage account keys list \
                   --resource-group "$state_resource_group" \
                   --account-name "$TF_STATE_STORAGE_ACCOUNT" \
                   --query '[0].value' --output tsv)"
+                export AZURE_STORAGE_ACCOUNT="$TF_STATE_STORAGE_ACCOUNT"
+                export AZURE_STORAGE_KEY="$ARM_ACCESS_KEY"
+                az storage container create \
+                  --name "$state_container" \
+                  --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+                  --account-key "$ARM_ACCESS_KEY" \
+                  --public-access off \
+                  --output none
+
+                state_exists="$(az storage blob exists \
+                  --container-name "$state_container" \
+                  --name "$bootstrap_key" \
+                  --auth-mode key \
+                  --query exists --output tsv)"
+
+                cd infra/bootstrap
+                terraform init -input=false \
+                  -backend-config="resource_group_name=${state_resource_group}" \
+                  -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}" \
+                  -backend-config="container_name=${state_container}" \
+                  -backend-config="key=${bootstrap_key}"
+                if [[ "$state_exists" != "true" ]]; then
+                  subscription_id="$(az account show --query id --output tsv)"
+                  terraform import -input=false azurerm_resource_group.state \
+                    "/subscriptions/${subscription_id}/resourceGroups/${state_resource_group}"
+                  terraform import -input=false azurerm_storage_account.state \
+                    "/subscriptions/${subscription_id}/resourceGroups/${state_resource_group}/providers/Microsoft.Storage/storageAccounts/${TF_STATE_STORAGE_ACCOUNT}"
+                  terraform import -input=false azurerm_storage_container.state \
+                    "/subscriptions/${subscription_id}/resourceGroups/${state_resource_group}/providers/Microsoft.Storage/storageAccounts/${TF_STATE_STORAGE_ACCOUNT}/blobServices/default/containers/${state_container}"
+                fi
+
                 terraform validate
                 terraform plan -input=false -out="${AGENT_TEMPDIRECTORY}/bootstrap.tfplan"
                 terraform apply -input=false -auto-approve "${AGENT_TEMPDIRECTORY}/bootstrap.tfplan"

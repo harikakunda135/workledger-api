@@ -1,0 +1,22 @@
+variable "prefix" {
+  type = string
+}
+
+variable "base_env" {
+  type    = string
+  default = "dev"
+}
+
+variable "sql_admin_login" {
+  type = string
+}
+
+variable "sql_admin_password" {
+  type      = string
+  sensitive = true
+}
+
+variable "allowed_origins" {
+  type    = list(string)
+  default = []
+}

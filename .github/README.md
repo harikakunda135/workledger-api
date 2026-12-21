@@ -4,7 +4,7 @@ A reusable, domain-agnostic **Multi-Tenant Workflow & Compliance Portal** backen
 
 ## Why This Project Exists
 - **Fast domain pivoting without rewrites:** Models core enterprise workflows around generic `Tenants`, `WorkflowTemplates` (JSON-schema-driven), `Submissions` (state-machine-controlled), and append-only `AuditEvents` so it adapts quickly to different industries.
-- **One repo, one cloud setup, many interviews:** Uses `main` as a clean, frozen baseline and `demo/<company>` branches for each interview. Because Azure App Service, Azure SQL, Terraform state, and Azure DevOps CI/CD stay wired to this single repo, each new take-home only requires code, migration, and seed changes—no redoing pipelines or reprovisioning cloud resources.
+- **One repo, one shared cloud setup, many interviews:** Uses `main` as a clean baseline and `demo/<company>` branches for each interview. The default and interview deployments share an App Service Plan and SQL server but use separate apps, databases, and Terraform state; the pipeline provisions interview resources without duplicating shared infrastructure.
 - **Generic database for flexible schemas:** The Azure SQL database uses a domain-neutral name (`WorkLedgerDb` / `sqldb-workledger-dev`). Add new tables, columns, EF Core migrations, and interviewer-specific seed data on each `demo/*` branch as needed.
 - **Interview-ready correctness out of the box:** Tenant isolation via EF Core global query filters (`ITenantEntity`), idempotent writes (`Idempotency-Key`), explicit state-transition guards, `409 Conflict` `ProblemDetails` responses, and append-only auditability.
 - **Zero local DB / Docker dependency:** Targets Azure SQL and Azure App Service directly via Terraform (`azurerm` ~> 5.0) and Azure DevOps pipelines.
@@ -24,8 +24,9 @@ The same core entities map cleanly to common interview domains via config, label
 ## Single-Repo Branching & DB Reset Workflow
 - **`main` (Clean Base):** Holds the untouched starter solution, base `InitialCreate` migration, Terraform baseline, and Azure DevOps YAML. Never commit interview-specific tables or seed data directly to `main`.
 - **`demo/<company>` (Active Interview):** Create a branch from `main` (e.g., `git checkout -b demo/paylocity` or `demo/guild-mortgage`). Add domain-specific entities, a clearly named EF Core migration (`dotnet ef migrations add <DomainChange>`), and seed data matching the interviewer's prompt.
-- **Avoiding schema drift on shared Azure SQL:** Because EF Core migrations are cumulative and not branch-aware, reset/recreate `sqldb-workledger-dev` (or run a quick cleanup script) before switching to a different `demo/*` branch so old interview tables don't linger.
-- **Pipeline behavior:** Pushing to `main` or `demo/*` triggers the same Azure DevOps pipeline to build, test, and generate the EF migration bundle. Terraform plan/apply runs only on `main`; both `main` and `demo/*` deploy to the same App Service and Azure SQL database. Reset the shared database before switching between interview branches to avoid schema drift. Restrict who can push to these branches because each deployment replaces the shared API.
+- **Keeping the default demo stable:** `main` deploys to `app-<prefix>-api-<env>` and its own database. `demo/*` deploys to `app-<prefix>-api-interview` and a separate interview database on the same App Service Plan and SQL server, so interview migrations do not alter the default database.
+- **Interview environment lifecycle:** The first `demo/*` run creates the interview app and database in a separate Terraform state. To remove only those resources after an interview, manually run the pipeline for a `demo/*` branch with the `destroyInterview` parameter enabled. Before switching to a different interview branch, destroy and recreate the interview environment to avoid schema drift.
+- **Pipeline behavior:** Pushing to `main` or `demo/*` triggers build, test, and migration-bundle generation. Terraform on `main` manages the default stack; Terraform on `demo/*` manages only the interview app/database and references the shared plan and SQL server. The interview app shares the B1 plan's capacity with the default app. Its Basic database is an additional billable resource while it exists. Restrict who can push to demo branches.
 
 ## Architecture Snapshot
 - **Solution (`WorkLedger.slnx`):**
@@ -34,15 +35,15 @@ The same core entities map cleanly to common interview domains via config, label
   - `src/WorkLedger.Api` — Minimal APIs, `X-Tenant-Id` context resolution, `ProblemDetails`, and `WorkLedgerExceptionHandler`.
   - `tests/WorkLedger.Tests` — Focused unit/contract tests for CI signal.
 - **Planned Cloud & CI/CD:**
-  - `infra/` — Terraform (`azurerm` ~> 5.0) for App Service (Linux), Azure SQL (`sqldb-workledger-dev`), and configuration wiring.
-  - `pipelines/azure-pipelines.yml` — Build, test, EF migration bundle generation, Terraform plan/apply, and deployment.
+  - `infra/` — Terraform (`azurerm` ~> 5.0) for the shared Linux App Service Plan and SQL server, plus separate default and interview apps/databases.
+  - `pipelines/azure-pipelines.yml` — Build, test, EF migration bundle generation, isolated Terraform state for the interview stack, and branch-targeted deployment.
 
 ## Scope & Tradeoffs
 - **Header-based tenant context (`X-Tenant-Id`)** is a placeholder for local/demo verification and should be replaced by JWT/Entra ID claims in production.
 - **Low-cost SKUs** are favored for short-lived evaluation environments; pause or destroy Azure resources between interview cycles if you want zero idle spend.
 
 ## Azure DevOps First Run
-The pipeline bootstraps Terraform state automatically; no Azure resource needs to be created manually. The first `main` run creates a separate state resource group, a low-cost LRS StorageV2 account, and a private blob container, migrates the bootstrap state to that container, then provisions the App Service and Azure SQL resources. Subsequent `main` runs reuse the remote state; `demo/*` runs skip Terraform and deploy to the shared environment.
+The pipeline bootstraps Terraform state automatically; no Azure resource needs to be created manually. The first `main` run creates a separate state resource group, a low-cost LRS StorageV2 account, and a private blob container, migrates the bootstrap state to that container, then provisions the default App Service Plan, app, SQL server, and default database. Subsequent `main` runs reuse the remote state. A `demo/*` run uses a separate Terraform state to create the interview app and database on the shared plan and SQL server. Set the pipeline's `destroyInterview` parameter on a manual `demo/*` run to destroy only the interview app and database.
 
 Create an Azure Resource Manager service connection in Azure DevOps using Workload Identity Federation and grant it Contributor access to the subscription. The pipeline uses that connection to create resources and retrieve the storage account key for Terraform's remote backend. Limit access to the service connection and state storage because Terraform state includes sensitive values.
 
@@ -57,7 +58,7 @@ Create a Library variable group named `workledger-demo` with these variables bef
 | `TF_STATE_STORAGE_ACCOUNT` | Globally unique 3-24 character lowercase alphanumeric name |
 | `SQL_ADMIN_LOGIN` | Azure SQL administrator login |
 | `SQL_ADMIN_PASSWORD` | Azure SQL administrator password |
-| `SQL_CONNECTION_STRING` | Connection string for `sql-<prefix>-<env>.database.windows.net` and database `sqldb-<prefix>-<env>` |
+| `SQL_CONNECTION_STRING` | Secret connection string for the default database `sqldb-<prefix>-<env>`; interview migrations use the SQL admin credentials to target `sqldb-<prefix>-interview` |
 | `ALLOWED_ORIGINS` | JSON array of frontend origins, or `[]` for the interview demo |
 
 Run the pipeline on `main` first to create the shared infrastructure. Only then create/push `demo/<company>` branches. The App Service and Basic Azure SQL database are billable while running; destroy or stop resources between interview cycles to control costs.

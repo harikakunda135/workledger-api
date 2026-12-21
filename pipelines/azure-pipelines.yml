@@ -87,6 +87,7 @@ stages:
             displayName: 'Bootstrap state and provision Azure infrastructure'
             inputs:
               azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
+              useGlobalConfig: true
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
@@ -219,6 +220,7 @@ stages:
             displayName: 'Provision or destroy interview app and database'
             inputs:
               azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
+              useGlobalConfig: true
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |

@@ -1,6 +1,8 @@
 trigger:
   branches:
-    include: [ main ]
+    include:
+      - main
+      - demo/*
 
 variables:
   buildConfiguration: 'Release'
@@ -45,6 +47,7 @@ stages:
   - stage: InfraPlanApply
     displayName: 'Terraform Plan & Apply'
     dependsOn: BuildAndTest
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
     jobs:
       - deployment: Terraform
         environment: 'workledger-infrastructure'
@@ -91,8 +94,10 @@ stages:
 
   - stage: DeployApi
     displayName: 'Deploy API'
-    dependsOn: InfraPlanApply
-    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    dependsOn:
+      - BuildAndTest
+      - InfraPlanApply
+    condition: and(in(dependencies.BuildAndTest.result, 'Succeeded', 'SucceededWithIssues'), in(dependencies.InfraPlanApply.result, 'Succeeded', 'Skipped'), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/demo/')))
     jobs:
       - deployment: Deploy
         environment: 'workledger-production'

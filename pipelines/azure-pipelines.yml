@@ -138,6 +138,14 @@ stages:
                   --query '{subscriptionId:subscriptionId,state:state,tenantId:tenantId}' \
                   --output json
 
+                echo "Checking ARM resource-group API for subscription '${active_subscription_id}'."
+                az rest \
+                  --method get \
+                  --url "https://management.azure.com/subscriptions/${active_subscription_id}/resourcegroups?api-version=2021-04-01" \
+                  --query 'value[].name' \
+                  --output json
+
+                echo "Checking state resource group '${state_resource_group}'."
                 if [[ "$(az group exists \
                   --subscription "$active_subscription_id" \
                   --name "$state_resource_group" \
@@ -149,11 +157,14 @@ stages:
                     --output none
                 fi
 
-                if ! az storage account show \
+                echo "Checking storage account '${TF_STATE_STORAGE_ACCOUNT}' in resource group '${state_resource_group}'."
+                existing_state_storage_account="$(az storage account list \
                   --subscription "$active_subscription_id" \
                   --resource-group "$state_resource_group" \
-                  --name "$TF_STATE_STORAGE_ACCOUNT" \
-                  >/dev/null 2>&1; then
+                  --query "[?name=='${TF_STATE_STORAGE_ACCOUNT}'].name | [0]" \
+                  --output tsv)"
+                if [[ -z "$existing_state_storage_account" ]]; then
+                  echo "Creating storage account '${TF_STATE_STORAGE_ACCOUNT}'."
                   az storage account create \
                     --subscription "$active_subscription_id" \
                     --name "$TF_STATE_STORAGE_ACCOUNT" \

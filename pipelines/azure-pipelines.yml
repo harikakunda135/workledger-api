@@ -93,6 +93,7 @@ stages:
             displayName: 'Bootstrap state and provision Azure infrastructure'
             inputs:
               azureSubscription: '$(terraformServiceConnection)'
+              addSpnToEnvironment: true
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
@@ -106,15 +107,25 @@ stages:
                 : "${SQL_ADMIN_PASSWORD:?Set the secret SQL_ADMIN_PASSWORD pipeline variable}"
                 : "${AZURE_SUBSCRIPTION_ID:?Set the azureSubscriptionId pipeline variable}"
                 : "${AZURE_TENANT_ID:?Set the azureTenantId pipeline variable}"
+                : "${servicePrincipalId:?AzureCLI did not expose the service principal ID}"
+                : "${tenantId:?AzureCLI did not expose the tenant ID}"
+                : "${idToken:?AzureCLI did not expose the federated OIDC token}"
 
                 active_subscription_id="$(az account show --query id --output tsv)"
                 if [[ "$active_subscription_id" != "$AZURE_SUBSCRIPTION_ID" ]]; then
                   echo "Azure CLI default subscription '${active_subscription_id}' does not match '${AZURE_SUBSCRIPTION_ID}'." >&2
                   exit 1
                 fi
+                if [[ "$tenantId" != "$AZURE_TENANT_ID" ]]; then
+                  echo "AzureCLI tenant '${tenantId}' does not match '${AZURE_TENANT_ID}'." >&2
+                  exit 1
+                fi
 
-                export ARM_SUBSCRIPTION_ID="$AZURE_SUBSCRIPTION_ID"
-                export ARM_TENANT_ID="$AZURE_TENANT_ID"
+                export ARM_CLIENT_ID="$servicePrincipalId"
+                export ARM_OIDC_TOKEN="$idToken"
+                export ARM_TENANT_ID="$tenantId"
+                export ARM_SUBSCRIPTION_ID="$active_subscription_id"
+                export ARM_USE_OIDC=true
                 state_resource_group="rg-${TF_PREFIX}-tfstate-${TF_ENV}"
                 state_container="tfstate"
                 bootstrap_key="bootstrap-${TF_ENV}.tfstate"
@@ -238,6 +249,7 @@ stages:
             displayName: 'Provision or destroy interview app and database'
             inputs:
               azureSubscription: '$(terraformServiceConnection)'
+              addSpnToEnvironment: true
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
@@ -250,15 +262,26 @@ stages:
                 : "${SQL_ADMIN_PASSWORD:?Set the secret SQL_ADMIN_PASSWORD pipeline variable}"
                 : "${AZURE_SUBSCRIPTION_ID:?Set the azureSubscriptionId pipeline variable}"
                 : "${AZURE_TENANT_ID:?Set the azureTenantId pipeline variable}"
+                : "${servicePrincipalId:?AzureCLI did not expose the service principal ID}"
+                : "${tenantId:?AzureCLI did not expose the tenant ID}"
+                : "${idToken:?AzureCLI did not expose the federated OIDC token}"
 
-                export ARM_SUBSCRIPTION_ID="$AZURE_SUBSCRIPTION_ID"
-                export ARM_TENANT_ID="$AZURE_TENANT_ID"
-                state_resource_group="rg-${TF_PREFIX}-tfstate-${TF_ENV}"
                 active_subscription_id="$(az account show --query id --output tsv)"
                 if [[ "$active_subscription_id" != "$AZURE_SUBSCRIPTION_ID" ]]; then
                   echo "Azure CLI default subscription '${active_subscription_id}' does not match '${AZURE_SUBSCRIPTION_ID}'." >&2
                   exit 1
                 fi
+                if [[ "$tenantId" != "$AZURE_TENANT_ID" ]]; then
+                  echo "AzureCLI tenant '${tenantId}' does not match '${AZURE_TENANT_ID}'." >&2
+                  exit 1
+                fi
+
+                export ARM_CLIENT_ID="$servicePrincipalId"
+                export ARM_OIDC_TOKEN="$idToken"
+                export ARM_TENANT_ID="$tenantId"
+                export ARM_SUBSCRIPTION_ID="$active_subscription_id"
+                export ARM_USE_OIDC=true
+                state_resource_group="rg-${TF_PREFIX}-tfstate-${TF_ENV}"
 
                 export ARM_ACCESS_KEY="$(az storage account keys list \
                   --resource-group "$state_resource_group" \

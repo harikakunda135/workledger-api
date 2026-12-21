@@ -70,15 +70,16 @@ stages:
           - bash: |
               set -euo pipefail
               terraform_version="1.9.8"
+              terraform_archive="terraform_${terraform_version}_linux_amd64.zip"
               tool_dir="$(Agent.TempDirectory)/terraform"
               mkdir -p "$tool_dir"
               cd "$tool_dir"
-              curl --retry 3 -fsSLo terraform.zip \
-                "https://releases.hashicorp.com/terraform/${terraform_version}/terraform_${terraform_version}_linux_amd64.zip"
+              curl --retry 3 -fsSLo "$terraform_archive" \
+                "https://releases.hashicorp.com/terraform/${terraform_version}/${terraform_archive}"
               curl --retry 3 -fsSLo terraform_SHA256SUMS \
                 "https://releases.hashicorp.com/terraform/${terraform_version}/terraform_${terraform_version}_SHA256SUMS"
-              grep "terraform_${terraform_version}_linux_amd64.zip$" terraform_SHA256SUMS | sha256sum --check --status
-              unzip -o terraform.zip -d "$tool_dir"
+              grep -F "$terraform_archive" terraform_SHA256SUMS | sha256sum --check --status
+              unzip -o "$terraform_archive" -d "$tool_dir"
               echo "##vso[task.prependpath]$tool_dir"
               "$tool_dir/terraform" version
             displayName: 'Install Terraform'
@@ -217,15 +218,16 @@ stages:
           - bash: |
               set -euo pipefail
               terraform_version="1.9.8"
+              terraform_archive="terraform_${terraform_version}_linux_amd64.zip"
               tool_dir="$(Agent.TempDirectory)/terraform"
               mkdir -p "$tool_dir"
               cd "$tool_dir"
-              curl --retry 3 -fsSLo terraform.zip \
-                "https://releases.hashicorp.com/terraform/${terraform_version}/terraform_${terraform_version}_linux_amd64.zip"
+              curl --retry 3 -fsSLo "$terraform_archive" \
+                "https://releases.hashicorp.com/terraform/${terraform_version}/${terraform_archive}"
               curl --retry 3 -fsSLo terraform_SHA256SUMS \
                 "https://releases.hashicorp.com/terraform/${terraform_version}/terraform_${terraform_version}_SHA256SUMS"
-              grep "terraform_${terraform_version}_linux_amd64.zip$" terraform_SHA256SUMS | sha256sum --check --status
-              unzip -o terraform.zip -d "$tool_dir"
+              grep -F "$terraform_archive" terraform_SHA256SUMS | sha256sum --check --status
+              unzip -o "$terraform_archive" -d "$tool_dir"
               echo "##vso[task.prependpath]$tool_dir"
               "$tool_dir/terraform" version
             displayName: 'Install Terraform'

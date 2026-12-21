@@ -25,8 +25,8 @@ resource "azurerm_linux_web_app" "api" {
 
   app_settings = merge(
     {
-      ASPNETCORE_ENVIRONMENT                  = var.env
-      ConnectionStrings__DefaultConnection    = "Server=tcp:${azurerm_mssql_server.sql.fully_qualified_domain_name},1433;Initial Catalog=${azurerm_mssql_database.sql.name};Persist Security Info=False;User ID=${var.sql_admin_login};Password=${var.sql_admin_password};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
+      ASPNETCORE_ENVIRONMENT               = var.env
+      ConnectionStrings__DefaultConnection = "Server=tcp:${azurerm_mssql_server.sql.fully_qualified_domain_name},1433;Initial Catalog=${azurerm_mssql_database.sql.name};Persist Security Info=False;User ID=${var.sql_admin_login};Password=${var.sql_admin_password};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
     },
     { for i, origin in var.allowed_origins : "Cors__AllowedOrigins__${i}" => origin }
   )
@@ -47,10 +47,10 @@ resource "azurerm_mssql_server" "sql" {
 }
 
 resource "azurerm_mssql_database" "sql" {
-  name        = "sqldb-${var.prefix}-${var.env}"
-  server_id   = azurerm_mssql_server.sql.id
-  sku_name    = "Basic"
-  max_size_gb = 2
+  name           = "sqldb-${var.prefix}-${var.env}"
+  server_id      = azurerm_mssql_server.sql.id
+  sku_name       = "Basic"
+  max_size_gb    = 2
   zone_redundant = false
 }
 

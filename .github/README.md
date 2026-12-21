@@ -25,7 +25,7 @@ The same core entities map cleanly to common interview domains via config, label
 - **`main` (Clean Base):** Holds the untouched starter solution, base `InitialCreate` migration, Terraform baseline, and Azure DevOps YAML. Never commit interview-specific tables or seed data directly to `main`.
 - **`demo/<company>` (Active Interview):** Create a branch from `main` (e.g., `git checkout -b demo/paylocity` or `demo/guild-mortgage`). Add domain-specific entities, a clearly named EF Core migration (`dotnet ef migrations add <DomainChange>`), and seed data matching the interviewer's prompt.
 - **Avoiding schema drift on shared Azure SQL:** Because EF Core migrations are cumulative and not branch-aware, reset/recreate `sqldb-workledger-dev` (or run a quick cleanup script) before switching to a different `demo/*` branch so old interview tables don't linger.
-- **Pipeline behavior:** Pushing to `main` or `demo/*` triggers the same Azure DevOps pipeline to build, test, and generate the EF migration bundle. Terraform plan/apply runs only on `main`; both `main` and `demo/*` deploy to the same App Service and Azure SQL database. Reset the shared database before switching between interview branches to avoid schema drift. Protect the shared deployment environment with approvals if branch deployments should be reviewed.
+- **Pipeline behavior:** Pushing to `main` or `demo/*` triggers the same Azure DevOps pipeline to build, test, and generate the EF migration bundle. Terraform plan/apply runs only on `main`; both `main` and `demo/*` deploy to the same App Service and Azure SQL database. Reset the shared database before switching between interview branches to avoid schema drift. Restrict who can push to these branches because each deployment replaces the shared API.
 
 ## Architecture Snapshot
 - **Solution (`WorkLedger.slnx`):**
@@ -40,3 +40,24 @@ The same core entities map cleanly to common interview domains via config, label
 ## Scope & Tradeoffs
 - **Header-based tenant context (`X-Tenant-Id`)** is a placeholder for local/demo verification and should be replaced by JWT/Entra ID claims in production.
 - **Low-cost SKUs** are favored for short-lived evaluation environments; pause or destroy Azure resources between interview cycles if you want zero idle spend.
+
+## Azure DevOps First Run
+The pipeline bootstraps Terraform state automatically; no Azure resource needs to be created manually. The first `main` run creates a separate state resource group, a low-cost LRS StorageV2 account, and a private blob container, migrates the bootstrap state to that container, then provisions the App Service and Azure SQL resources. Subsequent `main` runs reuse the remote state; `demo/*` runs skip Terraform and deploy to the shared environment.
+
+Create an Azure Resource Manager service connection in Azure DevOps using Workload Identity Federation and grant it Contributor access to the subscription. The pipeline uses that connection to create resources and retrieve the storage account key for Terraform's remote backend. Limit access to the service connection and state storage because Terraform state includes sensitive values.
+
+Set these Azure DevOps pipeline variables before the first run; mark both passwords/connection strings as secret:
+
+| Variable | Value |
+| --- | --- |
+| `AZURE_SERVICE_CONNECTION` | Service connection display name |
+| `TF_PREFIX` | Globally unique short lowercase prefix for resource names |
+| `TF_ENV` | Environment name, such as `dev` |
+| `TF_LOCATION` | Azure region, such as `centralus` |
+| `TF_STATE_STORAGE_ACCOUNT` | Globally unique 3-24 character lowercase alphanumeric name |
+| `SQL_ADMIN_LOGIN` | Azure SQL administrator login |
+| `SQL_ADMIN_PASSWORD` | Azure SQL administrator password |
+| `SQL_CONNECTION_STRING` | Connection string for `sql-<prefix>-<env>.database.windows.net` and database `sqldb-<prefix>-<env>` |
+| `ALLOWED_ORIGINS` | JSON array of frontend origins, or `[]` for the interview demo |
+
+Run the pipeline on `main` first to create the shared infrastructure. Only then create/push `demo/<company>` branches. The App Service and Basic Azure SQL database are billable while running; destroy or stop resources between interview cycles to control costs.

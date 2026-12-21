@@ -11,6 +11,7 @@ variables:
   testProjectPath: 'tests/WorkLedger.Tests/WorkLedger.Tests.csproj'
   startupProjectPath: 'src/WorkLedger.Api/WorkLedger.Api.csproj'
   migrationProjectPath: 'src/WorkLedger.Infrastructure/WorkLedger.Infrastructure.csproj'
+  ALLOWED_ORIGINS: '[]'
 
 stages:
   - stage: BuildAndTest
@@ -49,48 +50,147 @@ stages:
     dependsOn: BuildAndTest
     condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
     jobs:
-      - deployment: Terraform
-        environment: 'workledger-infrastructure'
+      - job: Terraform
         pool: { vmImage: 'ubuntu-latest' }
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                - checkout: self
-                - task: TerraformInstaller@1
-                  inputs:
-                    terraformVersion: '1.9.8'
-                - task: AzureCLI@2
-                  displayName: 'Terraform plan and apply'
-                  inputs:
-                    azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
-                    scriptType: bash
-                    scriptLocation: inlineScript
-                    inlineScript: |
-                      set -euo pipefail
-                      cd infra
-                      terraform init -input=false \
-                        -backend-config="resource_group_name=${TF_STATE_RESOURCE_GROUP}" \
-                        -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}" \
-                        -backend-config="container_name=${TF_STATE_CONTAINER}" \
-                        -backend-config="key=workledger-${TF_ENV}.tfstate" \
-                        -backend-config="use_azuread_auth=true"
-                      terraform validate
-                      terraform plan -input=false -out="${AGENT_TEMPDIRECTORY}/tfplan"
-                      if [[ "${BUILD_SOURCEBRANCH}" == "refs/heads/main" ]]; then
-                        terraform apply -input=false -auto-approve "${AGENT_TEMPDIRECTORY}/tfplan"
-                      fi
-                  env:
-                    TF_STATE_RESOURCE_GROUP: $(TF_STATE_RESOURCE_GROUP)
-                    TF_STATE_STORAGE_ACCOUNT: $(TF_STATE_STORAGE_ACCOUNT)
-                    TF_STATE_CONTAINER: $(TF_STATE_CONTAINER)
-                    TF_ENV: $(TF_ENV)
-                    TF_VAR_prefix: $(TF_PREFIX)
-                    TF_VAR_env: $(TF_ENV)
-                    TF_VAR_location: $(TF_LOCATION)
-                    TF_VAR_sql_admin_login: $(SQL_ADMIN_LOGIN)
-                    TF_VAR_sql_admin_password: $(SQL_ADMIN_PASSWORD)
-                    TF_VAR_allowed_origins: $(ALLOWED_ORIGINS)
+        steps:
+          - checkout: self
+          - bash: |
+              set -euo pipefail
+              terraform_version="1.9.8"
+              tool_dir="$(Agent.TempDirectory)/terraform"
+              mkdir -p "$tool_dir"
+              cd "$tool_dir"
+              curl --retry 3 -fsSLo terraform.zip \
+                "https://releases.hashicorp.com/terraform/${terraform_version}/terraform_${terraform_version}_linux_amd64.zip"
+              curl --retry 3 -fsSLo terraform_SHA256SUMS \
+                "https://releases.hashicorp.com/terraform/${terraform_version}/terraform_${terraform_version}_SHA256SUMS"
+              grep "terraform_${terraform_version}_linux_amd64.zip$" terraform_SHA256SUMS | sha256sum --check --status
+              unzip -o terraform.zip -d "$tool_dir"
+              echo "##vso[task.prependpath]$tool_dir"
+              "$tool_dir/terraform" version
+            displayName: 'Install Terraform'
+          - task: AzureCLI@2
+            displayName: 'Bootstrap state and provision Azure infrastructure'
+            inputs:
+              azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+
+                : "${TF_PREFIX:?Set the TF_PREFIX pipeline variable}"
+                : "${TF_ENV:?Set the TF_ENV pipeline variable}"
+                : "${TF_LOCATION:?Set the TF_LOCATION pipeline variable}"
+                : "${TF_STATE_STORAGE_ACCOUNT:?Set the TF_STATE_STORAGE_ACCOUNT pipeline variable}"
+                : "${SQL_ADMIN_LOGIN:?Set the SQL_ADMIN_LOGIN pipeline variable}"
+                : "${SQL_ADMIN_PASSWORD:?Set the secret SQL_ADMIN_PASSWORD pipeline variable}"
+
+                export ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
+                export ARM_TENANT_ID="$(az account show --query tenantId --output tsv)"
+                state_resource_group="rg-${TF_PREFIX}-tfstate-${TF_ENV}"
+                state_container="tfstate"
+                bootstrap_key="bootstrap-${TF_ENV}.tfstate"
+                infrastructure_key="workledger-${TF_ENV}.tfstate"
+                state_exists="false"
+
+                if az storage account show \
+                  --resource-group "$state_resource_group" \
+                  --name "$TF_STATE_STORAGE_ACCOUNT" >/dev/null 2>&1; then
+                  export ARM_ACCESS_KEY="$(az storage account keys list \
+                    --resource-group "$state_resource_group" \
+                    --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+                    --query '[0].value' --output tsv)"
+                  export AZURE_STORAGE_ACCOUNT="$TF_STATE_STORAGE_ACCOUNT"
+                  export AZURE_STORAGE_KEY="$ARM_ACCESS_KEY"
+                  state_exists="$(az storage blob exists \
+                    --container-name "$state_container" \
+                    --name "$bootstrap_key" \
+                    --auth-mode key \
+                    --query exists --output tsv 2>/dev/null || echo false)"
+                fi
+
+                cd infra/bootstrap
+                if [[ "$state_exists" == "true" ]]; then
+                  terraform init -input=false \
+                    -backend-config="resource_group_name=${state_resource_group}" \
+                    -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}" \
+                    -backend-config="container_name=${state_container}" \
+                    -backend-config="key=${bootstrap_key}"
+                else
+                  terraform init -input=false -backend=false
+                  subscription_id="$(az account show --query id --output tsv)"
+
+                  if [[ "$(az group exists --name "$state_resource_group" --output tsv)" == "true" ]]; then
+                    terraform import -input=false azurerm_resource_group.state \
+                      "/subscriptions/${subscription_id}/resourceGroups/${state_resource_group}"
+                  fi
+
+                  if az storage account show \
+                    --resource-group "$state_resource_group" \
+                    --name "$TF_STATE_STORAGE_ACCOUNT" >/dev/null 2>&1; then
+                    terraform import -input=false azurerm_storage_account.state \
+                      "/subscriptions/${subscription_id}/resourceGroups/${state_resource_group}/providers/Microsoft.Storage/storageAccounts/${TF_STATE_STORAGE_ACCOUNT}"
+
+                    export ARM_ACCESS_KEY="$(az storage account keys list \
+                      --resource-group "$state_resource_group" \
+                      --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+                      --query '[0].value' --output tsv)"
+                    export AZURE_STORAGE_ACCOUNT="$TF_STATE_STORAGE_ACCOUNT"
+                    export AZURE_STORAGE_KEY="$ARM_ACCESS_KEY"
+                    if [[ "$(az storage container exists \
+                      --name "$state_container" --auth-mode key \
+                      --query exists --output tsv 2>/dev/null || echo false)" == "true" ]]; then
+                      terraform import -input=false azurerm_storage_container.state \
+                        "/subscriptions/${subscription_id}/resourceGroups/${state_resource_group}/providers/Microsoft.Storage/storageAccounts/${TF_STATE_STORAGE_ACCOUNT}/blobServices/default/containers/${state_container}"
+                    fi
+                  fi
+
+                  terraform validate
+                  terraform plan -input=false -out="${AGENT_TEMPDIRECTORY}/bootstrap.tfplan"
+                  terraform apply -input=false -auto-approve "${AGENT_TEMPDIRECTORY}/bootstrap.tfplan"
+
+                  export ARM_ACCESS_KEY="$(az storage account keys list \
+                    --resource-group "$state_resource_group" \
+                    --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+                    --query '[0].value' --output tsv)"
+                  terraform init -input=false -migrate-state -force-copy \
+                    -backend-config="resource_group_name=${state_resource_group}" \
+                    -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}" \
+                    -backend-config="container_name=${state_container}" \
+                    -backend-config="key=${bootstrap_key}"
+                fi
+
+                export ARM_ACCESS_KEY="$(az storage account keys list \
+                  --resource-group "$state_resource_group" \
+                  --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+                  --query '[0].value' --output tsv)"
+                terraform validate
+                terraform plan -input=false -out="${AGENT_TEMPDIRECTORY}/bootstrap.tfplan"
+                terraform apply -input=false -auto-approve "${AGENT_TEMPDIRECTORY}/bootstrap.tfplan"
+
+                cd ..
+                terraform init -input=false \
+                  -backend-config="resource_group_name=${state_resource_group}" \
+                  -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}" \
+                  -backend-config="container_name=${state_container}" \
+                  -backend-config="key=${infrastructure_key}"
+                terraform validate
+                terraform plan -input=false -out="${AGENT_TEMPDIRECTORY}/infrastructure.tfplan"
+                terraform apply -input=false -auto-approve "${AGENT_TEMPDIRECTORY}/infrastructure.tfplan"
+            env:
+              TF_PREFIX: $(TF_PREFIX)
+              TF_ENV: $(TF_ENV)
+              TF_LOCATION: $(TF_LOCATION)
+              TF_STATE_STORAGE_ACCOUNT: $(TF_STATE_STORAGE_ACCOUNT)
+              SQL_ADMIN_LOGIN: $(SQL_ADMIN_LOGIN)
+              SQL_ADMIN_PASSWORD: $(SQL_ADMIN_PASSWORD)
+              TF_VAR_prefix: $(TF_PREFIX)
+              TF_VAR_env: $(TF_ENV)
+              TF_VAR_location: $(TF_LOCATION)
+              TF_VAR_state_storage_account_name: $(TF_STATE_STORAGE_ACCOUNT)
+              TF_VAR_sql_admin_login: $(SQL_ADMIN_LOGIN)
+              TF_VAR_sql_admin_password: $(SQL_ADMIN_PASSWORD)
+              TF_VAR_allowed_origins: $(ALLOWED_ORIGINS)
 
   - stage: DeployApi
     displayName: 'Deploy API'
@@ -99,21 +199,20 @@ stages:
       - InfraPlanApply
     condition: and(in(dependencies.BuildAndTest.result, 'Succeeded', 'SucceededWithIssues'), in(dependencies.InfraPlanApply.result, 'Succeeded', 'Skipped'), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/demo/')))
     jobs:
-      - deployment: Deploy
-        environment: 'workledger-production'
+      - job: Deploy
         pool: { vmImage: 'ubuntu-latest' }
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                - download: current
-                  artifact: api
-                - script: |
-                    chmod +x $(Pipeline.Workspace)/api/efbundle
-                    $(Pipeline.Workspace)/api/efbundle --connection "$(SQL_CONNECTION_STRING)"
-                  displayName: 'Apply EF migrations'
-                - task: AzureWebApp@1
-                  inputs:
-                    azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
-                    appName: '$(APP_SERVICE_NAME)'
-                    package: '$(Pipeline.Workspace)/api'
+        steps:
+          - download: current
+            artifact: api
+          - bash: |
+              set -euo pipefail
+              chmod +x "$(Pipeline.Workspace)/api/efbundle"
+              "$(Pipeline.Workspace)/api/efbundle" --connection "$SQL_CONNECTION_STRING"
+            displayName: 'Apply EF migrations'
+            env:
+              SQL_CONNECTION_STRING: $(SQL_CONNECTION_STRING)
+          - task: AzureWebApp@1
+            inputs:
+              azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
+              appName: 'app-$(TF_PREFIX)-api-$(TF_ENV)'
+              package: '$(Pipeline.Workspace)/api'

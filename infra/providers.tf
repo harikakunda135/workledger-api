@@ -8,12 +8,7 @@ terraform {
     }
   }
 
-  # backend "azurerm" {
-  #   resource_group_name  = "rg-terraform-state"
-  #   storage_account_name = "<storage-account-name>"
-  #   container_name       = "tfstate"
-  #   key                  = "workledger.tfstate"
-  # }
+  backend "azurerm" {}
 }
 
 provider "azurerm" {

@@ -9,7 +9,6 @@ variables:
   testProjectPath: 'tests/WorkLedger.Tests/WorkLedger.Tests.csproj'
   startupProjectPath: 'src/WorkLedger.Api/WorkLedger.Api.csproj'
   migrationProjectPath: 'src/WorkLedger.Infrastructure/WorkLedger.Infrastructure.csproj'
-  ALLOWED_ORIGINS: '[]'
 
 stages:
   - stage: BuildAndTest
@@ -44,7 +43,7 @@ stages:
             artifact: 'api'
 
   - stage: InfraPlanApply
-    displayName: 'Terraform Validate & Plan'
+    displayName: 'Terraform Plan & Apply'
     dependsOn: BuildAndTest
     jobs:
       - deployment: Terraform
@@ -55,24 +54,40 @@ stages:
             deploy:
               steps:
                 - checkout: self
-                - script: |
-                    cd infra
-                    terraform init -backend=false
-                    terraform validate
-                    terraform plan \
-                      -var="prefix=$(TF_PREFIX)" \
-                      -var="env=$(TF_ENV)" \
-                      -var="location=$(TF_LOCATION)" \
-                      -var="sql_admin_login=$(SQL_ADMIN_LOGIN)" \
-                      -var="sql_admin_password=$(SQL_ADMIN_PASSWORD)" \
-                      -var="allowed_origins=$(ALLOWED_ORIGINS)" \
-                      -out=tfplan
-                  displayName: 'Terraform plan'
-                - script: |
-                    cd infra
-                    terraform apply -auto-approve tfplan
-                  displayName: 'Terraform apply'
-                  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+                - task: TerraformInstaller@1
+                  inputs:
+                    terraformVersion: '1.9.8'
+                - task: AzureCLI@2
+                  displayName: 'Terraform plan and apply'
+                  inputs:
+                    azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      cd infra
+                      terraform init -input=false \
+                        -backend-config="resource_group_name=${TF_STATE_RESOURCE_GROUP}" \
+                        -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}" \
+                        -backend-config="container_name=${TF_STATE_CONTAINER}" \
+                        -backend-config="key=workledger-${TF_ENV}.tfstate" \
+                        -backend-config="use_azuread_auth=true"
+                      terraform validate
+                      terraform plan -input=false -out="${AGENT_TEMPDIRECTORY}/tfplan"
+                      if [[ "${BUILD_SOURCEBRANCH}" == "refs/heads/main" ]]; then
+                        terraform apply -input=false -auto-approve "${AGENT_TEMPDIRECTORY}/tfplan"
+                      fi
+                  env:
+                    TF_STATE_RESOURCE_GROUP: $(TF_STATE_RESOURCE_GROUP)
+                    TF_STATE_STORAGE_ACCOUNT: $(TF_STATE_STORAGE_ACCOUNT)
+                    TF_STATE_CONTAINER: $(TF_STATE_CONTAINER)
+                    TF_ENV: $(TF_ENV)
+                    TF_VAR_prefix: $(TF_PREFIX)
+                    TF_VAR_env: $(TF_ENV)
+                    TF_VAR_location: $(TF_LOCATION)
+                    TF_VAR_sql_admin_login: $(SQL_ADMIN_LOGIN)
+                    TF_VAR_sql_admin_password: $(SQL_ADMIN_PASSWORD)
+                    TF_VAR_allowed_origins: $(ALLOWED_ORIGINS)
 
   - stage: DeployApi
     displayName: 'Deploy API'

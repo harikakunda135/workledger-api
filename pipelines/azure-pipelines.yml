@@ -36,6 +36,7 @@ stages:
             inputs: { packageType: 'sdk', version: '$(dotNetVersion)' }
           - script: dotnet restore $(projectPath)
           - script: dotnet restore $(testProjectPath)
+          - script: dotnet restore $(startupProjectPath) --runtime linux-x64
           - script: dotnet build $(projectPath) --configuration $(buildConfiguration) --no-restore
           - script: dotnet build $(testProjectPath) --configuration $(buildConfiguration) --no-restore
           - script: dotnet test $(testProjectPath) --configuration $(buildConfiguration) --no-build

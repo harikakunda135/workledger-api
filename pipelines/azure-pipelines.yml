@@ -28,6 +28,8 @@ variables:
     value: 'workledger-demo-azure-wif-mg'
   - name: azureSubscriptionId
     value: '1ca9dbca-345c-4f24-af6f-f197efb31349'
+  - name: azureTenantId
+    value: '7ada774b-a422-4f34-b1f7-f9b5d8e749e9'
 
 stages:
   - stage: BuildAndTest
@@ -103,38 +105,35 @@ stages:
                 : "${SQL_ADMIN_LOGIN:?Set the SQL_ADMIN_LOGIN pipeline variable}"
                 : "${SQL_ADMIN_PASSWORD:?Set the secret SQL_ADMIN_PASSWORD pipeline variable}"
                 : "${AZURE_SUBSCRIPTION_ID:?Set the azureSubscriptionId pipeline variable}"
+                : "${AZURE_TENANT_ID:?Set the azureTenantId pipeline variable}"
 
-                az account list --refresh --output none
-                subscription_count="$(az account list \
-                  --query "[?id=='${AZURE_SUBSCRIPTION_ID}'] | length(@)" \
-                  --output tsv)"
-                if [[ "$subscription_count" != "1" ]]; then
-                  echo "Subscription ${AZURE_SUBSCRIPTION_ID} is not available to the service connection." >&2
-                  exit 1
-                fi
-                az account set --subscription "$AZURE_SUBSCRIPTION_ID"
-
-                export ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
-                export ARM_TENANT_ID="$(az account show --query tenantId --output tsv)"
+                export ARM_SUBSCRIPTION_ID="$AZURE_SUBSCRIPTION_ID"
+                export ARM_TENANT_ID="$AZURE_TENANT_ID"
                 state_resource_group="rg-${TF_PREFIX}-tfstate-${TF_ENV}"
                 state_container="tfstate"
                 bootstrap_key="bootstrap-${TF_ENV}.tfstate"
                 infrastructure_key="workledger-${TF_ENV}.tfstate"
 
-                if [[ "$(az group exists --name "$state_resource_group" --output tsv)" != "true" ]]; then
+                if [[ "$(az group exists \
+                  --name "$state_resource_group" \
+                  --subscription "$AZURE_SUBSCRIPTION_ID" \
+                  --output tsv)" != "true" ]]; then
                   az group create \
                     --name "$state_resource_group" \
                     --location "$TF_LOCATION" \
+                    --subscription "$AZURE_SUBSCRIPTION_ID" \
                     --output none
                 fi
 
                 if ! az storage account show \
                   --resource-group "$state_resource_group" \
-                  --name "$TF_STATE_STORAGE_ACCOUNT" >/dev/null 2>&1; then
+                  --name "$TF_STATE_STORAGE_ACCOUNT" \
+                  --subscription "$AZURE_SUBSCRIPTION_ID" >/dev/null 2>&1; then
                   az storage account create \
                     --name "$TF_STATE_STORAGE_ACCOUNT" \
                     --resource-group "$state_resource_group" \
                     --location "$TF_LOCATION" \
+                    --subscription "$AZURE_SUBSCRIPTION_ID" \
                     --sku Standard_LRS \
                     --kind StorageV2 \
                     --min-tls-version TLS1_2 \
@@ -145,6 +144,7 @@ stages:
                 export ARM_ACCESS_KEY="$(az storage account keys list \
                   --resource-group "$state_resource_group" \
                   --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+                  --subscription "$AZURE_SUBSCRIPTION_ID" \
                   --query '[0].value' --output tsv)"
                 export AZURE_STORAGE_ACCOUNT="$TF_STATE_STORAGE_ACCOUNT"
                 export AZURE_STORAGE_KEY="$ARM_ACCESS_KEY"
@@ -168,7 +168,7 @@ stages:
                   -backend-config="container_name=${state_container}" \
                   -backend-config="key=${bootstrap_key}"
                 if [[ "$state_exists" != "true" ]]; then
-                  subscription_id="$(az account show --query id --output tsv)"
+                  subscription_id="$AZURE_SUBSCRIPTION_ID"
                   terraform import -input=false azurerm_resource_group.state \
                     "/subscriptions/${subscription_id}/resourceGroups/${state_resource_group}"
                   terraform import -input=false azurerm_storage_account.state \
@@ -198,6 +198,7 @@ stages:
               SQL_ADMIN_LOGIN: $(SQL_ADMIN_LOGIN)
               SQL_ADMIN_PASSWORD: $(SQL_ADMIN_PASSWORD)
               AZURE_SUBSCRIPTION_ID: $(azureSubscriptionId)
+              AZURE_TENANT_ID: $(azureTenantId)
               TF_VAR_prefix: $(TF_PREFIX)
               TF_VAR_env: $(TF_ENV)
               TF_VAR_location: $(TF_LOCATION)
@@ -246,23 +247,15 @@ stages:
                 : "${SQL_ADMIN_LOGIN:?Set the SQL_ADMIN_LOGIN pipeline variable}"
                 : "${SQL_ADMIN_PASSWORD:?Set the secret SQL_ADMIN_PASSWORD pipeline variable}"
                 : "${AZURE_SUBSCRIPTION_ID:?Set the azureSubscriptionId pipeline variable}"
+                : "${AZURE_TENANT_ID:?Set the azureTenantId pipeline variable}"
 
-                az account list --refresh --output none
-                subscription_count="$(az account list \
-                  --query "[?id=='${AZURE_SUBSCRIPTION_ID}'] | length(@)" \
-                  --output tsv)"
-                if [[ "$subscription_count" != "1" ]]; then
-                  echo "Subscription ${AZURE_SUBSCRIPTION_ID} is not available to the service connection." >&2
-                  exit 1
-                fi
-                az account set --subscription "$AZURE_SUBSCRIPTION_ID"
-
-                export ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
-                export ARM_TENANT_ID="$(az account show --query tenantId --output tsv)"
+                export ARM_SUBSCRIPTION_ID="$AZURE_SUBSCRIPTION_ID"
+                export ARM_TENANT_ID="$AZURE_TENANT_ID"
                 state_resource_group="rg-${TF_PREFIX}-tfstate-${TF_ENV}"
                 export ARM_ACCESS_KEY="$(az storage account keys list \
                   --resource-group "$state_resource_group" \
                   --account-name "$TF_STATE_STORAGE_ACCOUNT" \
+                  --subscription "$AZURE_SUBSCRIPTION_ID" \
                   --query '[0].value' --output tsv)"
 
                 cd infra/interview
@@ -286,6 +279,7 @@ stages:
               SQL_ADMIN_LOGIN: $(SQL_ADMIN_LOGIN)
               SQL_ADMIN_PASSWORD: $(SQL_ADMIN_PASSWORD)
               AZURE_SUBSCRIPTION_ID: $(azureSubscriptionId)
+              AZURE_TENANT_ID: $(azureTenantId)
               DESTROY_INTERVIEW: ${{ parameters.destroyInterview }}
               TF_VAR_prefix: $(TF_PREFIX)
               TF_VAR_base_env: $(TF_ENV)

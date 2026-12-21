@@ -24,6 +24,10 @@ variables:
     value: 'src/WorkLedger.Api/WorkLedger.Api.csproj'
   - name: migrationProjectPath
     value: 'src/WorkLedger.Infrastructure/WorkLedger.Infrastructure.csproj'
+  - name: terraformServiceConnection
+    value: 'workledger-demo-azure-wif-mg'
+  - name: azureSubscriptionId
+    value: '1ca9dbca-345c-4f24-af6f-f197efb31349'
 
 stages:
   - stage: BuildAndTest
@@ -86,8 +90,7 @@ stages:
           - task: AzureCLI@2
             displayName: 'Bootstrap state and provision Azure infrastructure'
             inputs:
-              azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
-              useGlobalConfig: true
+              azureSubscription: '$(terraformServiceConnection)'
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
@@ -99,6 +102,17 @@ stages:
                 : "${TF_STATE_STORAGE_ACCOUNT:?Set the TF_STATE_STORAGE_ACCOUNT pipeline variable}"
                 : "${SQL_ADMIN_LOGIN:?Set the SQL_ADMIN_LOGIN pipeline variable}"
                 : "${SQL_ADMIN_PASSWORD:?Set the secret SQL_ADMIN_PASSWORD pipeline variable}"
+                : "${AZURE_SUBSCRIPTION_ID:?Set the azureSubscriptionId pipeline variable}"
+
+                az account list --refresh --output none
+                subscription_count="$(az account list \
+                  --query "[?id=='${AZURE_SUBSCRIPTION_ID}'] | length(@)" \
+                  --output tsv)"
+                if [[ "$subscription_count" != "1" ]]; then
+                  echo "Subscription ${AZURE_SUBSCRIPTION_ID} is not available to the service connection." >&2
+                  exit 1
+                fi
+                az account set --subscription "$AZURE_SUBSCRIPTION_ID"
 
                 export ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
                 export ARM_TENANT_ID="$(az account show --query tenantId --output tsv)"
@@ -183,6 +197,7 @@ stages:
               TF_STATE_STORAGE_ACCOUNT: $(TF_STATE_STORAGE_ACCOUNT)
               SQL_ADMIN_LOGIN: $(SQL_ADMIN_LOGIN)
               SQL_ADMIN_PASSWORD: $(SQL_ADMIN_PASSWORD)
+              AZURE_SUBSCRIPTION_ID: $(azureSubscriptionId)
               TF_VAR_prefix: $(TF_PREFIX)
               TF_VAR_env: $(TF_ENV)
               TF_VAR_location: $(TF_LOCATION)
@@ -219,8 +234,7 @@ stages:
           - task: AzureCLI@2
             displayName: 'Provision or destroy interview app and database'
             inputs:
-              azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
-              useGlobalConfig: true
+              azureSubscription: '$(terraformServiceConnection)'
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
@@ -231,6 +245,17 @@ stages:
                 : "${TF_STATE_STORAGE_ACCOUNT:?Set the TF_STATE_STORAGE_ACCOUNT pipeline variable}"
                 : "${SQL_ADMIN_LOGIN:?Set the SQL_ADMIN_LOGIN pipeline variable}"
                 : "${SQL_ADMIN_PASSWORD:?Set the secret SQL_ADMIN_PASSWORD pipeline variable}"
+                : "${AZURE_SUBSCRIPTION_ID:?Set the azureSubscriptionId pipeline variable}"
+
+                az account list --refresh --output none
+                subscription_count="$(az account list \
+                  --query "[?id=='${AZURE_SUBSCRIPTION_ID}'] | length(@)" \
+                  --output tsv)"
+                if [[ "$subscription_count" != "1" ]]; then
+                  echo "Subscription ${AZURE_SUBSCRIPTION_ID} is not available to the service connection." >&2
+                  exit 1
+                fi
+                az account set --subscription "$AZURE_SUBSCRIPTION_ID"
 
                 export ARM_SUBSCRIPTION_ID="$(az account show --query id --output tsv)"
                 export ARM_TENANT_ID="$(az account show --query tenantId --output tsv)"
@@ -260,6 +285,7 @@ stages:
               TF_STATE_STORAGE_ACCOUNT: $(TF_STATE_STORAGE_ACCOUNT)
               SQL_ADMIN_LOGIN: $(SQL_ADMIN_LOGIN)
               SQL_ADMIN_PASSWORD: $(SQL_ADMIN_PASSWORD)
+              AZURE_SUBSCRIPTION_ID: $(azureSubscriptionId)
               DESTROY_INTERVIEW: ${{ parameters.destroyInterview }}
               TF_VAR_prefix: $(TF_PREFIX)
               TF_VAR_base_env: $(TF_ENV)

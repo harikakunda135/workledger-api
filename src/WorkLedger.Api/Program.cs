@@ -1,15 +1,36 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using WorkLedger.Core.Entities;
 using WorkLedger.Infrastructure;
-using WorkLedger.Api.Endpoints;
+using WorkLedger.Api.Controllers;
+using WorkLedger.Api.Authentication;
 using WorkLedger.Api.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var authority = builder.Configuration["Authentication:Authority"];
+var audience = builder.Configuration["Authentication:Audience"];
+if (string.IsNullOrWhiteSpace(authority) || string.IsNullOrWhiteSpace(audience))
+{
+    throw new InvalidOperationException(
+        "Authentication:Authority and Authentication:Audience must be configured.");
+}
+
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+builder.Services.AddControllers();
 builder.Services.AddHttpContextAccessor();
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.Authority = authority;
+        options.Audience = audience;
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters.RoleClaimType = "roles";
+    });
+builder.Services.AddAuthorization(WorkLedgerAuthorization.AddPolicies);
 
 var allowedOrigins = builder.Configuration
     .GetSection("Cors:AllowedOrigins")
@@ -26,8 +47,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Replace with JWT/Entra ID tenant claim extraction once auth is wired up.
-builder.Services.AddScoped<ITenantContext, HeaderTenantContext>();
+builder.Services.AddScoped<ITenantContext, EntraTenantContext>();
 
 builder.Services.AddDbContext<WorkflowDbContext>((sp, options) =>
 {
@@ -52,6 +72,8 @@ app.UseHttpsRedirection();
 app.UseCors("Frontend");
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapGet("/healthz", async (WorkflowDbContext db, ILoggerFactory loggerFactory, CancellationToken ct) =>
 {
@@ -71,9 +93,9 @@ app.MapGet("/healthz", async (WorkflowDbContext db, ILoggerFactory loggerFactory
         loggerFactory.CreateLogger("Health").LogWarning(exception, "Database health check failed.");
         return Results.Json(new { status = "unhealthy" }, statusCode: StatusCodes.Status503ServiceUnavailable);
     }
-});
+}).AllowAnonymous();
 
-app.MapWorkLedgerEndpoints();
+app.MapControllers();
 
 var summaries = new[]
 {
@@ -99,16 +121,4 @@ app.Run();
 record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
 {
     public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
-
-sealed class HeaderTenantContext(IHttpContextAccessor httpContextAccessor) : ITenantContext
-{
-    public Guid TenantId
-    {
-        get
-        {
-            var header = httpContextAccessor.HttpContext?.Request.Headers["X-Tenant-Id"].FirstOrDefault();
-            return Guid.TryParse(header, out var tenantId) ? tenantId : Guid.Empty;
-        }
-    }
 }

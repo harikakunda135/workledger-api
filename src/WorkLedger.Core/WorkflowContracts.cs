@@ -8,8 +8,8 @@ public sealed record TenantResponse(Guid Id, string Name, string Slug, DateTimeO
 public sealed record CreateTemplateRequest(string Code, string Name, string SchemaJson, bool IsActive = true);
 public sealed record TemplateResponse(Guid Id, Guid TenantId, string Code, string Name, string SchemaJson, bool IsActive);
 
-public sealed record CreateSubmissionRequest(Guid TemplateId, string CreatedByUserId, string PayloadJson);
-public sealed record TransitionSubmissionRequest(SubmissionStatus TargetStatus, string ActorUserId, string? Reason = null);
+public sealed record CreateSubmissionRequest(Guid TemplateId, string PayloadJson);
+public sealed record TransitionSubmissionRequest(SubmissionStatus TargetStatus, string? Reason = null);
 public sealed record SubmissionResponse(
     Guid Id,
     Guid TenantId,

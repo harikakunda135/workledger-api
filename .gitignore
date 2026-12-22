@@ -18,3 +18,4 @@ appsettings.Local.json
 *.pem
 
 /DEPLOYMENT_PROGRESS.md
+/docs/interview-prep.md

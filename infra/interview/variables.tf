@@ -20,3 +20,11 @@ variable "allowed_origins" {
   type    = list(string)
   default = []
 }
+
+variable "authentication_authority" {
+  type = string
+}
+
+variable "authentication_audience" {
+  type = string
+}

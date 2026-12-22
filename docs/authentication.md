@@ -34,7 +34,9 @@ This API uses Microsoft Entra ID to issue access tokens; it does not mint JWTs i
 
 For v2.0 access tokens, `aud` is the API's client ID (GUID), so configure the audience as that GUID. The client still requests the API scope using its Application ID URI. See [Microsoft's access token claims reference](https://learn.microsoft.com/entra/identity-platform/access-token-claims-reference).
 
-The API rejects startup if either setting is missing. Terraform owns App Service settings in this project, so add both values to Terraform and its pipeline inputs before deploying; don't rely on portal-only settings that a later Terraform apply can remove.
+The API rejects startup if either setting is missing. Terraform owns App Service settings in this project, so supply both values through the pipeline rather than relying on portal-only settings that a later Terraform apply can remove.
+
+The pipeline supplies the tenant-specific authority using `azureTenantId` and the API audience using `apiApplicationId` for both the development and interview App Services.
 
 ## Get a token as a client
 

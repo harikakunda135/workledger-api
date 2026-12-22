@@ -39,6 +39,8 @@ resource "azurerm_linux_web_app" "interview" {
     {
       ASPNETCORE_ENVIRONMENT               = "Production"
       ConnectionStrings__DefaultConnection = "Server=tcp:${data.azurerm_mssql_server.shared.fully_qualified_domain_name},1433;Initial Catalog=${azurerm_mssql_database.interview.name};Persist Security Info=False;User ID=${var.sql_admin_login};Password=${var.sql_admin_password};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
+      Authentication__Authority            = var.authentication_authority
+      Authentication__Audience             = var.authentication_audience
     },
     { for i, origin in var.allowed_origins : "Cors__AllowedOrigins__${i}" => origin }
   )

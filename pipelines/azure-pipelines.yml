@@ -30,6 +30,8 @@ variables:
     value: '1ca9dbca-345c-4f24-af6f-f197efb31349'
   - name: azureTenantId
     value: '7ada774b-a422-4f34-b1f7-f9b5d8e749e9'
+  - name: apiApplicationId
+    value: 'f34aadcf-7dd4-4b70-aa79-83351017c9e0'
 
 stages:
   - stage: BuildAndTest
@@ -261,6 +263,8 @@ stages:
               TF_VAR_sql_admin_login: $(SQL_ADMIN_LOGIN)
               TF_VAR_sql_admin_password: $(SQL_ADMIN_PASSWORD)
               TF_VAR_allowed_origins: $(ALLOWED_ORIGINS)
+              TF_VAR_authentication_authority: 'https://login.microsoftonline.com/$(azureTenantId)/v2.0'
+              TF_VAR_authentication_audience: $(apiApplicationId)
 
   - stage: InterviewInfra
     displayName: 'Provision or destroy interview environment'
@@ -375,6 +379,8 @@ stages:
               TF_VAR_sql_admin_login: $(SQL_ADMIN_LOGIN)
               TF_VAR_sql_admin_password: $(SQL_ADMIN_PASSWORD)
               TF_VAR_allowed_origins: $(ALLOWED_ORIGINS)
+              TF_VAR_authentication_authority: 'https://login.microsoftonline.com/$(azureTenantId)/v2.0'
+              TF_VAR_authentication_audience: $(apiApplicationId)
 
   - stage: DeployApi
     displayName: 'Deploy API'

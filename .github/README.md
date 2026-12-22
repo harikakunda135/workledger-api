@@ -75,6 +75,12 @@ Before the first run, manually configure:
 
 The pipeline registers `Microsoft.Storage`, `Microsoft.Web`, and `Microsoft.Sql`. If it cannot register a provider, open **Azure Portal → Subscriptions → Azure subscription 1 → Resource providers**, search for the namespace named in the error, select it, and choose **Register**. Wait until its status is **Registered**, then rerun the pipeline. Terraform errors such as `MissingSubscriptionRegistration` mean the corresponding namespace was not registered on the subscription.
 
+#### App Service plan quota
+
+If Terraform reports `Current Limit (B1 App Service instances): 0`, the subscription has no B1 App Service instance quota in the deployment region. This is an Azure quota restriction, not an OIDC login, role-assignment, or Terraform configuration error; rerunning the pipeline or granting Contributor again will not resolve it.
+
+Check the `TF_LOCATION` value in the `workledger-demo` variable group and request a quota increase for **App Service** in that same region. In the Azure portal, open **Quotas**, choose **App Service**, select the region, then request a limit of at least **1** for **B1 App Service instances**. Wait for approval before rerunning the pipeline. If the error payload leaves `Location` blank, verify that `TF_LOCATION` is set to the intended region before selecting the quota region. If the request is unavailable or denied, choose another region or an appropriate lower plan SKU; changing regions can require replacing deployed resources.
+
 #### Optional state-storage fallback
 
 Only use this if the bootstrap task fails while creating its state storage account. In **Azure Portal → Storage accounts**, create an account using the pipeline's `TF_STATE_STORAGE_ACCOUNT` name and `TF_LOCATION` region, in the resource group `rg-${TF_PREFIX}-tfstate-${TF_ENV}`. Use **StorageV2**, **Standard**, **LRS**, minimum TLS **1.2**, disable anonymous blob access, and leave storage account key access enabled. Enable blob versioning. The pipeline uses the account key for Terraform's remote backend, so do not disable key access.

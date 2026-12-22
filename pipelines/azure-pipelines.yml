@@ -388,14 +388,23 @@ stages:
             artifact: api
           - bash: |
               set -euo pipefail
+              : "${SQL_ADMIN_LOGIN:?Set the SQL_ADMIN_LOGIN pipeline variable}"
+              : "${SQL_ADMIN_PASSWORD:?Set the secret SQL_ADMIN_PASSWORD pipeline variable}"
+
               if [[ "$BUILD_SOURCEBRANCH" == "refs/heads/main" ]]; then
                 target_app="app-${TF_PREFIX}-api-${TF_ENV}"
-                sql_connection="$SQL_CONNECTION_STRING"
+                sql_database="sqldb-${TF_PREFIX}-${TF_ENV}"
               elif [[ "$BUILD_SOURCEBRANCH" == refs/heads/demo/* ]]; then
                 target_app="app-${TF_PREFIX}-api-interview"
-                sql_connection="Server=tcp:sql-${TF_PREFIX}-${TF_ENV}.database.windows.net,1433;Initial Catalog=sqldb-${TF_PREFIX}-interview;Persist Security Info=False;User ID=${SQL_ADMIN_LOGIN};Password=${SQL_ADMIN_PASSWORD};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
+                sql_database="sqldb-${TF_PREFIX}-interview"
               else
                 echo "Unsupported deployment branch: ${BUILD_SOURCEBRANCH}" >&2
+                exit 1
+              fi
+
+              sql_connection="Server=tcp:sql-${TF_PREFIX}-${TF_ENV}.database.windows.net,1433;Initial Catalog=${sql_database};Persist Security Info=False;User ID=${SQL_ADMIN_LOGIN};Password=${SQL_ADMIN_PASSWORD};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
+              if [[ -z "$sql_connection" ]]; then
+                echo "SQL connection string was empty; refusing to run EF migrations." >&2
                 exit 1
               fi
 
@@ -409,7 +418,6 @@ stages:
               TF_ENV: $(TF_ENV)
               SQL_ADMIN_LOGIN: $(SQL_ADMIN_LOGIN)
               SQL_ADMIN_PASSWORD: $(SQL_ADMIN_PASSWORD)
-              SQL_CONNECTION_STRING: $(SQL_CONNECTION_STRING)
           - task: AzureWebApp@1
             inputs:
               azureSubscription: '$(AZURE_SERVICE_CONNECTION)'

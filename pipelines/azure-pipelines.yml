@@ -49,8 +49,11 @@ stages:
           - task: DotNetCoreCLI@2
             inputs:
               command: 'publish'
-              publishWebProjects: true
-              arguments: '-c $(buildConfiguration) -o $(Build.ArtifactStagingDirectory) --no-restore'
+              publishWebProjects: false
+              projects: '$(projectPath)'
+              arguments: '-c $(buildConfiguration) -o $(Build.ArtifactStagingDirectory)/publish --no-restore'
+              zipAfterPublish: false
+              modifyOutputPath: false
           - script: dotnet tool install --global dotnet-ef --version 10.*
           - script: |
               export PATH="$PATH:$HOME/.dotnet/tools"
@@ -422,4 +425,4 @@ stages:
             inputs:
               azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
               appName: '$(targetAppName)'
-              package: '$(Pipeline.Workspace)/api'
+              package: '$(Pipeline.Workspace)/api/publish'

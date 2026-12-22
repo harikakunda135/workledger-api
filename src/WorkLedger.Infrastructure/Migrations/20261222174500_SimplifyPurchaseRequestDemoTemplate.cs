@@ -14,20 +14,12 @@ public partial class SimplifyPurchaseRequestDemoTemplate : Migration
         migrationBuilder.Sql(
             """
             UPDATE [Templates]
-            SET [SchemaJson] = '{"fields":["description"]}'
+            SET [SchemaJson] = '{"fields":["vendor","description","costCenter","quantity","estimatedTotal","neededBy"]}'
             WHERE [Id] = '71c7f1ae-64f4-4a33-bb1d-5c29ca8e16d7'
               AND [TenantId] = '7ada774b-a422-4f34-b1f7-f9b5d8e749e9';
 
             UPDATE [Submissions]
-            SET [PayloadJson] = CONCAT(
-                    '{"description":"Purchase request for ',
-                    JSON_VALUE([PayloadJson], '$.quantity'),
-                    ' ',
-                    JSON_VALUE([PayloadJson], '$.itemDescription'),
-                    ' from ',
-                    JSON_VALUE([PayloadJson], '$.vendor'),
-                    '."}'
-                ),
+            SET [PayloadJson] = '{"vendor":"Northstar Office Solutions","description":"Twenty-seven-inch monitors for the customer success team","costCenter":"CS-420","quantity":4,"estimatedTotal":1196.00,"neededBy":"2027-01-12"}',
                 [UpdatedAt] = '2026-12-22T17:45:00.0000000-06:00'
             WHERE [TemplateId] = '71c7f1ae-64f4-4a33-bb1d-5c29ca8e16d7'
               AND [TenantId] = '7ada774b-a422-4f34-b1f7-f9b5d8e749e9'
@@ -46,7 +38,7 @@ public partial class SimplifyPurchaseRequestDemoTemplate : Migration
                     AND [EntityType] = 'WorkflowTemplate'
                     AND [EntityId] = '71c7f1ae-64f4-4a33-bb1d-5c29ca8e16d7'
                     AND [Action] = 'Updated'
-                    AND [SummaryJson] = '{"change":"Simplified schema to description field"}'
+                    AND [SummaryJson] = '{"change":"Simplified schema to flat fields"}'
               )
             BEGIN
                 INSERT INTO [AuditEvents] (
@@ -59,7 +51,7 @@ public partial class SimplifyPurchaseRequestDemoTemplate : Migration
                     '71c7f1ae-64f4-4a33-bb1d-5c29ca8e16d7',
                     'Updated',
                     'system-migration',
-                    '{"change":"Simplified schema to description field"}',
+                    '{"change":"Simplified schema to flat fields"}',
                     '2026-12-22T17:45:00.0000000-06:00'
                 );
             END;
@@ -86,7 +78,7 @@ public partial class SimplifyPurchaseRequestDemoTemplate : Migration
               AND [EntityType] = 'WorkflowTemplate'
               AND [EntityId] = '71c7f1ae-64f4-4a33-bb1d-5c29ca8e16d7'
               AND [Action] = 'Updated'
-              AND [SummaryJson] = '{"change":"Simplified schema to description field"}';
+              AND [SummaryJson] = '{"change":"Simplified schema to flat fields"}';
             """);
     }
 }

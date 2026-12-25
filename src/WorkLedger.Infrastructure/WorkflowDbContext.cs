@@ -37,6 +37,7 @@ public class WorkflowDbContext(
              .HasFilter("[IdempotencyKey] IS NOT NULL");
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.CreatedByUserId).HasMaxLength(200);
+            e.Property(x => x.CreatedByEmail).HasMaxLength(320);
             e.Property(x => x.IdempotencyKey).HasMaxLength(200);
             e.Property(x => x.RowVersion).IsRowVersion();
             e.HasOne(x => x.Template)

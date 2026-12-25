@@ -28,6 +28,7 @@ public class Submission : ITenantEntity
     public Guid TenantId { get; set; }
     public Guid TemplateId { get; set; }
     public required string CreatedByUserId { get; set; }
+    public string? CreatedByEmail { get; set; }
     public SubmissionStatus Status { get; set; } = SubmissionStatus.Draft;
     public required string PayloadJson { get; set; }
     public string? IdempotencyKey { get; set; }

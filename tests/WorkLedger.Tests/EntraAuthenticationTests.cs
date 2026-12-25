@@ -52,6 +52,18 @@ public class EntraAuthenticationTests
     }
 
     [Fact]
+    public void ActorEmailUsesEmailClaimOrEmailFormattedUsername()
+    {
+        var emailPrincipal = CreatePrincipal(new Claim("email", "creator@example.com "));
+        var usernamePrincipal = CreatePrincipal(new Claim("preferred_username", "creator@example.com"));
+        var nonEmailPrincipal = CreatePrincipal(new Claim("preferred_username", "creator"));
+
+        Assert.Equal("creator@example.com", EntraClaims.GetActorUserEmail(emailPrincipal));
+        Assert.Equal("creator@example.com", EntraClaims.GetActorUserEmail(usernamePrincipal));
+        Assert.Null(EntraClaims.GetActorUserEmail(nonEmailPrincipal));
+    }
+
+    [Fact]
     public async Task RolePoliciesRequireTenantClaimAndSeparateReadWriteAccess()
     {
         using var services = new ServiceCollection()

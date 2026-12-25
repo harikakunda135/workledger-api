@@ -15,6 +15,7 @@ public sealed record SubmissionResponse(
     Guid TenantId,
     Guid TemplateId,
     string CreatedByUserId,
+    string? CreatedByEmail,
     SubmissionStatus Status,
     string PayloadJson,
     string? IdempotencyKey,

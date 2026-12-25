@@ -103,6 +103,7 @@ public sealed class SubmissionsController(
             TenantId = tenantContext.TenantId,
             TemplateId = req.TemplateId,
             CreatedByUserId = actorUserId,
+            CreatedByEmail = EntraClaims.GetActorUserEmail(User),
             PayloadJson = req.PayloadJson,
             IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim(),
             Status = SubmissionStatus.Draft
@@ -187,6 +188,7 @@ public sealed class SubmissionsController(
         submission.TenantId,
         submission.TemplateId,
         submission.CreatedByUserId,
+        submission.CreatedByEmail,
         submission.Status,
         submission.PayloadJson,
         submission.IdempotencyKey,

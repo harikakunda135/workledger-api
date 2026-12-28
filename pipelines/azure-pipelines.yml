@@ -2,13 +2,6 @@ trigger:
   branches:
     include:
       - main
-      - demo/*
-
-parameters:
-  - name: destroyInterview
-    displayName: 'Destroy interview app and database'
-    type: boolean
-    default: false
 
 variables:
   - group: workledger-demo
@@ -266,129 +259,12 @@ stages:
               TF_VAR_authentication_authority: 'https://login.microsoftonline.com/$(azureTenantId)/v2.0'
               TF_VAR_authentication_audience: $(apiApplicationId)
 
-  - stage: InterviewInfra
-    displayName: 'Provision or destroy interview environment'
-    dependsOn: BuildAndTest
-    condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/heads/demo/'))
-    jobs:
-      - job: TerraformInterview
-        pool: { vmImage: 'ubuntu-latest' }
-        steps:
-          - checkout: self
-          - bash: |
-              set -euo pipefail
-              terraform_version="1.9.8"
-              terraform_archive="terraform_${terraform_version}_linux_amd64.zip"
-              tool_dir="$(Agent.TempDirectory)/terraform"
-              mkdir -p "$tool_dir"
-              cd "$tool_dir"
-              curl --retry 3 -fsSLo "$terraform_archive" \
-                "https://releases.hashicorp.com/terraform/${terraform_version}/${terraform_archive}"
-              curl --retry 3 -fsSLo terraform_SHA256SUMS \
-                "https://releases.hashicorp.com/terraform/${terraform_version}/terraform_${terraform_version}_SHA256SUMS"
-              grep -F "$terraform_archive" terraform_SHA256SUMS | sha256sum --check --status
-              unzip -o "$terraform_archive" -d "$tool_dir"
-              echo "##vso[task.prependpath]$tool_dir"
-              "$tool_dir/terraform" version
-            displayName: 'Install Terraform'
-          - task: AzureCLI@2
-            displayName: 'Provision or destroy interview app and database'
-            inputs:
-              azureSubscription: '$(terraformServiceConnection)'
-              addSpnToEnvironment: true
-              scriptType: bash
-              scriptLocation: inlineScript
-              inlineScript: |
-                set -euo pipefail
-
-                : "${TF_PREFIX:?Set the TF_PREFIX pipeline variable}"
-                : "${TF_ENV:?Set the TF_ENV pipeline variable}"
-                : "${TF_STATE_STORAGE_ACCOUNT:?Set the TF_STATE_STORAGE_ACCOUNT pipeline variable}"
-                : "${SQL_ADMIN_LOGIN:?Set the SQL_ADMIN_LOGIN pipeline variable}"
-                : "${SQL_ADMIN_PASSWORD:?Set the secret SQL_ADMIN_PASSWORD pipeline variable}"
-                : "${AZURE_SUBSCRIPTION_ID:?Set the azureSubscriptionId pipeline variable}"
-                : "${AZURE_TENANT_ID:?Set the azureTenantId pipeline variable}"
-                : "${servicePrincipalId:?AzureCLI did not expose the service principal ID}"
-                : "${tenantId:?AzureCLI did not expose the tenant ID}"
-                : "${idToken:?AzureCLI did not expose the federated OIDC token}"
-
-                active_subscription_id="$(az account show --query id --output tsv)"
-                if [[ "$active_subscription_id" != "$AZURE_SUBSCRIPTION_ID" ]]; then
-                  echo "Azure CLI default subscription '${active_subscription_id}' does not match '${AZURE_SUBSCRIPTION_ID}'." >&2
-                  exit 1
-                fi
-                if [[ "$tenantId" != "$AZURE_TENANT_ID" ]]; then
-                  echo "AzureCLI tenant '${tenantId}' does not match '${AZURE_TENANT_ID}'." >&2
-                  exit 1
-                fi
-
-                export ARM_CLIENT_ID="$servicePrincipalId"
-                export ARM_OIDC_TOKEN="$idToken"
-                export ARM_TENANT_ID="$tenantId"
-                export ARM_SUBSCRIPTION_ID="$active_subscription_id"
-                export ARM_USE_OIDC=true
-
-                for namespace in Microsoft.Storage Microsoft.Web Microsoft.Sql; do
-                  registration_state="$(az provider show \
-                    --namespace "$namespace" \
-                    --subscription "$active_subscription_id" \
-                    --query registrationState --output tsv)"
-                  if [[ "$registration_state" != "Registered" ]]; then
-                    echo "Registering resource provider '${namespace}' in subscription '${active_subscription_id}'."
-                    az provider register \
-                      --namespace "$namespace" \
-                      --subscription "$active_subscription_id" \
-                      --wait \
-                      --output none
-                  fi
-                done
-
-                state_resource_group="rg-${TF_PREFIX}-tfstate-${TF_ENV}"
-
-                export ARM_ACCESS_KEY="$(az storage account keys list \
-                  --subscription "$active_subscription_id" \
-                  --resource-group "$state_resource_group" \
-                  --account-name "$TF_STATE_STORAGE_ACCOUNT" \
-                  --query '[0].value' --output tsv)"
-
-                cd infra/interview
-                terraform init -input=false \
-                  -backend-config="resource_group_name=${state_resource_group}" \
-                  -backend-config="storage_account_name=${TF_STATE_STORAGE_ACCOUNT}" \
-                  -backend-config="container_name=tfstate" \
-                  -backend-config="key=workledger-interview.tfstate"
-                terraform validate
-
-                if [[ "${DESTROY_INTERVIEW,,}" == "true" ]]; then
-                  terraform destroy -input=false -auto-approve
-                else
-                  terraform plan -input=false -out="${AGENT_TEMPDIRECTORY}/interview.tfplan"
-                  terraform apply -input=false -auto-approve "${AGENT_TEMPDIRECTORY}/interview.tfplan"
-                fi
-            env:
-              TF_PREFIX: $(TF_PREFIX)
-              TF_ENV: $(TF_ENV)
-              TF_STATE_STORAGE_ACCOUNT: $(TF_STATE_STORAGE_ACCOUNT)
-              SQL_ADMIN_LOGIN: $(SQL_ADMIN_LOGIN)
-              SQL_ADMIN_PASSWORD: $(SQL_ADMIN_PASSWORD)
-              AZURE_SUBSCRIPTION_ID: $(azureSubscriptionId)
-              AZURE_TENANT_ID: $(azureTenantId)
-              DESTROY_INTERVIEW: ${{ parameters.destroyInterview }}
-              TF_VAR_prefix: $(TF_PREFIX)
-              TF_VAR_base_env: $(TF_ENV)
-              TF_VAR_sql_admin_login: $(SQL_ADMIN_LOGIN)
-              TF_VAR_sql_admin_password: $(SQL_ADMIN_PASSWORD)
-              TF_VAR_allowed_origins: $(ALLOWED_ORIGINS)
-              TF_VAR_authentication_authority: 'https://login.microsoftonline.com/$(azureTenantId)/v2.0'
-              TF_VAR_authentication_audience: $(apiApplicationId)
-
   - stage: DeployApi
     displayName: 'Deploy API'
     dependsOn:
       - BuildAndTest
       - InfraPlanApply
-      - InterviewInfra
-    condition: and(in(dependencies.BuildAndTest.result, 'Succeeded', 'SucceededWithIssues'), or(and(eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq(dependencies.InfraPlanApply.result, 'Succeeded')), and(startsWith(variables['Build.SourceBranch'], 'refs/heads/demo/'), eq(dependencies.InterviewInfra.result, 'Succeeded'), ${{ not(parameters.destroyInterview) }})))
+    condition: and(in(dependencies.BuildAndTest.result, 'Succeeded', 'SucceededWithIssues'), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq(dependencies.InfraPlanApply.result, 'Succeeded'))
     jobs:
       - job: Deploy
         pool: { vmImage: 'ubuntu-latest' }
@@ -400,16 +276,8 @@ stages:
               : "${SQL_ADMIN_LOGIN:?Set the SQL_ADMIN_LOGIN pipeline variable}"
               : "${SQL_ADMIN_PASSWORD:?Set the secret SQL_ADMIN_PASSWORD pipeline variable}"
 
-              if [[ "$BUILD_SOURCEBRANCH" == "refs/heads/main" ]]; then
-                target_app="app-${TF_PREFIX}-api-${TF_ENV}"
-                sql_database="sqldb-${TF_PREFIX}-${TF_ENV}"
-              elif [[ "$BUILD_SOURCEBRANCH" == refs/heads/demo/* ]]; then
-                target_app="app-${TF_PREFIX}-api-interview"
-                sql_database="sqldb-${TF_PREFIX}-interview"
-              else
-                echo "Unsupported deployment branch: ${BUILD_SOURCEBRANCH}" >&2
-                exit 1
-              fi
+              target_app="app-${TF_PREFIX}-api-${TF_ENV}"
+              sql_database="sqldb-${TF_PREFIX}-${TF_ENV}"
 
               sql_connection="Server=tcp:sql-${TF_PREFIX}-${TF_ENV}.database.windows.net,1433;Initial Catalog=${sql_database};Persist Security Info=False;User ID=${SQL_ADMIN_LOGIN};Password=${SQL_ADMIN_PASSWORD};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
               if [[ -z "$sql_connection" ]]; then
@@ -422,7 +290,6 @@ stages:
               "$(Pipeline.Workspace)/api/efbundle" --connection "$sql_connection"
             displayName: 'Apply EF migrations'
             env:
-              BUILD_SOURCEBRANCH: $(Build.SourceBranch)
               TF_PREFIX: $(TF_PREFIX)
               TF_ENV: $(TF_ENV)
               SQL_ADMIN_LOGIN: $(SQL_ADMIN_LOGIN)

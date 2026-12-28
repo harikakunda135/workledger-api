@@ -86,6 +86,9 @@ pipeline; [`infra/`](infra/) contains its Terraform configuration. Supply
 environment-specific authentication, database, and CORS settings through the
 deployment configuration. Review migration and infrastructure plans before
 applying them, and keep credentials and Terraform state private.
+Only `main` deploys; other branches do not provision a separate environment.
+Previously provisioned interview resources and their Terraform state are not
+removed by the pipeline and must be reviewed separately before any cleanup.
 
 ## Project structure
 

@@ -12,6 +12,20 @@ Angular application.
 - Draft creation, review decisions, and an append-only activity history
 - Idempotency keys for submission creation and concurrency conflict responses
 
+Template creation validates a subset of JSON Schema: a non-empty `properties`
+object with string, number, integer, boolean, or array fields and an optional
+`required` array. Supported constraints are `minimum`/`maximum`,
+`minLength`/`maxLength`, string `enum` and `format` (`email`, `date`, or
+`date-time`), and array `minItems` and string-typed `items`. Other validation
+keywords and field types are rejected.
+
+The legacy `fields` formats used by the demo migrations are also supported.
+Flat field names are required except names containing `dependent`; they do not
+specify value types. Object-style fields support `text`, `textarea`, `select`,
+`date`, `number`, and `currency`, with their declared required and select
+option rules. An existing invalid or unsupported schema prevents submission
+writes with a `409 Conflict` until the template is corrected.
+
 ## Requirements
 
 - .NET 10 SDK or a newer compatible SDK with the .NET 10 runtime

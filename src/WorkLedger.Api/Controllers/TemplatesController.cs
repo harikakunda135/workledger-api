@@ -49,11 +49,12 @@ public sealed class TemplatesController(
             }));
         }
 
-        if (!JsonRequestValidator.IsValid(req.SchemaJson))
+        var schemaErrors = JsonSchemaValidator.ValidateSchema(req.SchemaJson);
+        if (schemaErrors.Count > 0)
         {
             return ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
             {
-                ["schemaJson"] = ["SchemaJson must be valid JSON."]
+                ["schemaJson"] = schemaErrors.ToArray()
             }));
         }
 

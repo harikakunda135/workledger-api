@@ -98,14 +98,9 @@ public sealed class SubmissionsController(
                 type: "https://workledger.local/problems/template-unavailable");
         }
 
-        var schemaErrors = JsonSchemaValidator.Validate(req.PayloadJson, template.SchemaJson);
-        if (schemaErrors.Count > 0)
-        {
-            return ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
-            {
-                ["payloadJson"] = schemaErrors.ToArray()
-            }));
-        }
+        var validationError = ValidatePayload(req.PayloadJson, template.SchemaJson);
+        if (validationError is not null)
+            return validationError;
 
         var submission = new Submission
         {
@@ -199,14 +194,9 @@ public sealed class SubmissionsController(
                 type: "https://workledger.local/problems/template-unavailable");
         }
 
-        var schemaErrors = JsonSchemaValidator.Validate(req.PayloadJson, template.SchemaJson);
-        if (schemaErrors.Count > 0)
-        {
-            return ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
-            {
-                ["payloadJson"] = schemaErrors.ToArray()
-            }));
-        }
+        var validationError = ValidatePayload(req.PayloadJson, template.SchemaJson);
+        if (validationError is not null)
+            return validationError;
 
         if (submission.Status == SubmissionStatus.Draft
             && submission.PayloadJson == req.PayloadJson)
@@ -279,6 +269,25 @@ public sealed class SubmissionsController(
 
         await db.SaveChangesAsync(ct);
         return Ok(ToResponse(submission));
+    }
+
+    private IActionResult? ValidatePayload(string payloadJson, string schemaJson)
+    {
+        if (JsonSchemaValidator.ValidateSchema(schemaJson).Count > 0)
+        {
+            return Problem(
+                title: "Template schema unavailable",
+                detail: "The template has an invalid or unsupported schema. Contact an administrator.",
+                statusCode: StatusCodes.Status409Conflict,
+                type: "https://workledger.local/problems/template-schema-unavailable");
+        }
+
+        var errors = JsonSchemaValidator.Validate(payloadJson, schemaJson);
+        return errors.Count == 0 ? null : ValidationProblem(
+            new ValidationProblemDetails(new Dictionary<string, string[]>
+            {
+                ["payloadJson"] = errors.ToArray()
+            }));
     }
 
     private static SubmissionResponse ToResponse(Submission submission) => new(

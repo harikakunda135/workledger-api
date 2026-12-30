@@ -38,6 +38,7 @@ public static class WorkLedgerAuthorization
         }
 
         return !string.IsNullOrWhiteSpace(actorId)
+            && !string.Equals(actorId, submission.CreatedByUserId, StringComparison.OrdinalIgnoreCase)
             && (user.IsInRole(WorkLedgerRoles.Reviewer)
                 || user.IsInRole(WorkLedgerRoles.Admin));
     }

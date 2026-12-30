@@ -111,6 +111,36 @@ public class EntraAuthenticationTests
     }
 
     [Fact]
+    public void ReviewersAndAdminsCannotDecideTheirOwnSubmissions()
+    {
+        var reviewer = CreatePrincipal(
+            new Claim("oid", "reviewer-id"),
+            new Claim("roles", WorkLedgerRoles.Reviewer));
+        var admin = CreatePrincipal(
+            new Claim("oid", "admin-id"),
+            new Claim("roles", WorkLedgerRoles.Admin));
+        var submission = new Submission
+        {
+            CreatedByUserId = "REVIEWER-ID",
+            PayloadJson = "{}",
+            Status = SubmissionStatus.InReview
+        };
+
+        Assert.False(WorkLedgerAuthorization.CanTransitionSubmission(
+            reviewer, submission, SubmissionStatus.Approved));
+
+        submission.CreatedByUserId = "admin-id";
+        Assert.False(WorkLedgerAuthorization.CanTransitionSubmission(
+            admin, submission, SubmissionStatus.Rejected));
+
+        submission.CreatedByUserId = "another-user";
+        Assert.True(WorkLedgerAuthorization.CanTransitionSubmission(
+            reviewer, submission, SubmissionStatus.Approved));
+        Assert.True(WorkLedgerAuthorization.CanTransitionSubmission(
+            admin, submission, SubmissionStatus.Rejected));
+    }
+
+    [Fact]
     public void WritersMayCorrectAndReopenOnlyTheirOwnRejectedSubmissions()
     {
         var writer = CreatePrincipal(new Claim("oid", "owner"), new Claim("roles", WorkLedgerRoles.Writer));

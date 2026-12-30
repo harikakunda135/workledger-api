@@ -59,8 +59,10 @@ $env:Cors__AllowedOrigins__0 = 'http://localhost:4200'
 ```
 
 Apply the EF Core migrations to the development database before using the API.
-The migrations include fictional seed data, so review them before targeting an
-existing database. With the .NET 10 EF CLI installed:
+The current migration set does not seed a tenant, templates, or submissions.
+Databases that previously applied the removed demo-seed migrations keep their
+existing rows and migration history; removing migration source files does not
+delete applied data. With the .NET 10 EF CLI installed:
 
 ```powershell
 dotnet ef database update --project src\WorkLedger.Infrastructure --startup-project src\WorkLedger.Api
@@ -92,6 +94,20 @@ for registration, roles, and the tenant model.
 
 Submission states are Draft, Submitted, InReview, Approved, and Rejected.
 Permissions are enforced by the API, not by frontend visibility.
+
+## Known limitations
+
+- Reviewers and Admins cannot decide their own submissions. Read access is still
+  tenant-wide: any role with the Read policy can read submissions and audit
+  history in its tenant; reads are not restricted to the creator.
+- Authorization checks the tenant and app-role claims but does not require the
+  delegated `access_as_user` scope. Decide whether app-only tokens should be
+  accepted before using this API beyond the demo.
+- Terraform configures the API with SQL administrator credentials. Use a
+  least-privileged database identity and protect Terraform state before
+  production.
+- If no CORS origins are configured, the API currently allows any origin.
+  Configure explicit origins for the deployed UI and fail closed in production.
 
 ## Deployment
 

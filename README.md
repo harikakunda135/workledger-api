@@ -93,13 +93,13 @@ for registration, roles, and the tenant model.
 | `GET /api/submissions/{id}/audit` | Read a submission's activity |
 
 Submission states are Draft, Submitted, InReview, Approved, and Rejected.
-Permissions are enforced by the API, not by frontend visibility.
+Readers and Writers can read only their own submissions and audit history.
+Reviewers and Admins can read all submissions within their tenant. Permissions
+are enforced by the API, not by frontend visibility.
 
 ## Known limitations
 
-- Reviewers and Admins cannot decide their own submissions. Read access is still
-  tenant-wide: any role with the Read policy can read submissions and audit
-  history in its tenant; reads are not restricted to the creator.
+- Reviewers and Admins cannot decide their own submissions.
 - Authorization checks the tenant and app-role claims but does not require the
   delegated `access_as_user` scope. Decide whether app-only tokens should be
   accepted before using this API beyond the demo.

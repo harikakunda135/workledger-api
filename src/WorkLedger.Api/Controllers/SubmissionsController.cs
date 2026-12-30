@@ -19,7 +19,11 @@ public sealed class SubmissionsController(
     [Authorize(Policy = WorkLedgerAuthorization.Read)]
     public async Task<IActionResult> Get([FromQuery] SubmissionStatus? status, CancellationToken ct)
     {
-        var query = db.Submissions.AsNoTracking().AsQueryable();
+        var actorId = EntraClaims.GetActorUserId(User);
+        if (string.IsNullOrWhiteSpace(actorId))
+            return Forbid();
+
+        var query = ReadableSubmissions(actorId);
         if (status.HasValue)
             query = query.Where(s => s.Status == status.Value);
 
@@ -35,7 +39,11 @@ public sealed class SubmissionsController(
     [Authorize(Policy = WorkLedgerAuthorization.Read)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken ct)
     {
-        var submission = await db.Submissions.AsNoTracking()
+        var actorId = EntraClaims.GetActorUserId(User);
+        if (string.IsNullOrWhiteSpace(actorId))
+            return Forbid();
+
+        var submission = await ReadableSubmissions(actorId)
             .FirstOrDefaultAsync(s => s.Id == id, ct);
         return submission is null ? NotFound() : Ok(ToResponse(submission));
     }
@@ -44,6 +52,12 @@ public sealed class SubmissionsController(
     [Authorize(Policy = WorkLedgerAuthorization.Read)]
     public async Task<IActionResult> GetAudit(Guid id, CancellationToken ct)
     {
+        var actorId = EntraClaims.GetActorUserId(User);
+        if (string.IsNullOrWhiteSpace(actorId))
+            return Forbid();
+        if (!await ReadableSubmissions(actorId).AnyAsync(s => s.Id == id, ct))
+            return NotFound();
+
         var idStr = id.ToString();
         var events = await db.AuditEvents
             .AsNoTracking()
@@ -76,7 +90,7 @@ public sealed class SubmissionsController(
             }));
         }
 
-        var idempotencyKey = Request.Headers["Idempotency-Key"].FirstOrDefault();
+        var idempotencyKey = Request.Headers["Idempotency-Key"].FirstOrDefault()?.Trim();
         if (!string.IsNullOrWhiteSpace(idempotencyKey))
         {
             var existing = await db.Submissions
@@ -84,7 +98,13 @@ public sealed class SubmissionsController(
                 .FirstOrDefaultAsync(s => s.IdempotencyKey == idempotencyKey, ct);
 
             if (existing is not null)
-                return Ok(ToResponse(existing));
+                return existing.CreatedByUserId == actorUserId
+                    ? Ok(ToResponse(existing))
+                    : Conflict(new ProblemDetails
+                    {
+                        Title = "Idempotency key already used",
+                        Detail = "Use a new idempotency key for this request."
+                    });
         }
 
         var template = await db.Templates.FirstOrDefaultAsync(
@@ -139,12 +159,26 @@ public sealed class SubmissionsController(
                 .FirstOrDefaultAsync(s => s.IdempotencyKey == submission.IdempotencyKey, ct);
 
             if (raced is not null)
-                return Ok(ToResponse(raced));
+                return raced.CreatedByUserId == actorUserId
+                    ? Ok(ToResponse(raced))
+                    : Conflict(new ProblemDetails
+                    {
+                        Title = "Idempotency key already used",
+                        Detail = "Use a new idempotency key for this request."
+                    });
 
             throw;
         }
 
         return Created($"/api/submissions/{submission.Id}", ToResponse(submission));
+    }
+
+    private IQueryable<Submission> ReadableSubmissions(string actorId)
+    {
+        var submissions = db.Submissions.AsNoTracking();
+        return User.IsInRole(WorkLedgerRoles.Reviewer) || User.IsInRole(WorkLedgerRoles.Admin)
+            ? submissions
+            : submissions.Where(submission => submission.CreatedByUserId == actorId);
     }
 
     [HttpPut("{id:guid}/draft")]
